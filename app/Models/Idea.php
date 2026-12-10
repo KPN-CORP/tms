@@ -63,14 +63,29 @@ class Idea extends Model
     {
         $scope = app(RoleScopeService::class);
 
-        return $query
-            // business_unit_id boleh NULL: draft yang disimpan tanpa mengisi apa pun
+        $dimensi = [
+            'business_unit_id' => $scope->businessUnitIds($user),
+            'company_id'       => $scope->companyIds($user),
+            'location_id'      => $scope->locationIds($user),
+        ];
+
+        foreach ($dimensi as $kolom => $ids) {
+            // null = dimensi ini TIDAK dibatasi; memasang whereIn berisi seluruh
+            // id yang ada hanya akan memperbesar query dan mematikan indeks.
+            // Collection kosong tetap dipasang: artinya "tidak boleh apa pun",
+            // sehingga hanya baris ber-kolom NULL yang lolos (lihat di bawah).
+            if ($ids === null) {
+                continue;
+            }
+
+            // Kolom organisasi boleh NULL: draft yang disimpan tanpa mengisi apa pun
             // belum punya BU. Tanpa toleransi ini draft tsb tersimpan tapi hilang
             // dari My Ideas. Aman karena ide ber-BU kosong hanya mungkin berstatus
             // draft (submit mewajibkan BU), dan My Ideas sudah disaring user_id.
-            ->where(fn ($q) => $q->whereNull('business_unit_id')->orWhereIn('business_unit_id', $scope->businessUnitIds($user)))
-            ->where(fn ($q) => $q->whereNull('company_id')->orWhereIn('company_id', $scope->companyIds($user)))
-            ->where(fn ($q) => $q->whereNull('location_id')->orWhereIn('location_id', $scope->locationIds($user)));
+            $query->where(fn ($q) => $q->whereNull($kolom)->orWhereIn($kolom, $ids));
+        }
+
+        return $query;
     }
 
     protected $fillable = [

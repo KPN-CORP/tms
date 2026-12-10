@@ -39,6 +39,13 @@ class ProjectChangeStagingService
      */
     private const LAYER_IDE_TERAKHIR = 1;
 
+    /**
+     * Total budget project sebagai subquery, dipakai reviewQueueFor().
+     * Alias 'px' — bukan 'projects' — karena di sana tabel project di-join
+     * ke dalam subquery, bukan menjadi tabel terluar.
+     */
+    private const TOTAL_BUDGET_SQL = '(SELECT COALESCE(SUM(pb.qty * pb.unit_price), 0) FROM project_budgets pb WHERE pb.project_id = px.id)';
+
     /** Section halaman -> approval_type pada committee_assignments. */
     public const SECTION_TYPE = [
         'team'           => 'team_change',
@@ -409,15 +416,155 @@ class ProjectChangeStagingService
         return $id ? User::find($id) : null;
     }
 
-    /** Permintaan perubahan yang menunggu keputusan $user (untuk Task Box). */
+    /**
+     * Permintaan perubahan yang menunggu keputusan $user (untuk Task Box).
+     *
+     * Mengembalikan QUERY, bukan Collection: badge sidebar hanya memanggil
+     * ->count() dan Task Box hanya ->pluck('project_id'), jadi tidak ada alasan
+     * memuat payload (dua kolom longText) seluruh organisasi ke memori. Versi
+     * lama melakukan ->get() lalu menyaring dengan isReviewer() di PHP — satu
+     * sampai tiga query TAMBAHAN per baris, pada SETIAP render halaman.
+     *
+     * Aturannya sama persis dengan isReviewer(), diterjemahkan ke SQL:
+     *   - 'unassigned'              : tidak ada penyetuju -> tidak pernah masuk.
+     *   - 'idea_committee'          : committee layer TERAKHIR chain ide asal.
+     *   - layer 1 (SPONSOR_LAYER)   : Project Sponsor.
+     *   - layer >= 2                : committee sesuai BU + unit efektif, dan
+     *                                 (khusus budget_change) range budget tersempit.
+     *
+     * Catatan: pada layer terakhir chain ide, isReviewer() membaca SATU baris
+     * (->value('user_id')) sedangkan di sini dipakai EXISTS. Keduanya identik
+     * selama satu layer hanya punya satu assignment — dijamin oleh unique index
+     * ca_type_bu_dept_range_layer_unq.
+     */
     public function reviewQueueFor(User $user)
     {
-        return ProjectUpdate::with('project')
-            ->where('status', 'pending')
-            ->whereIn('change_type', array_keys(self::TYPE_LABEL))
-            ->get()
-            ->filter(fn ($u) => $u->project && $this->isReviewer($u, $user))
-            ->values();
+        // leadership_change tidak lewat committee_assignments (lihat routing()),
+        // jadi ia hanya ditangani cabang 'idea_committee' di bawah.
+        $tipeCommittee = array_values(array_diff(
+            array_keys(self::TYPE_LABEL),
+            ['leadership_change']
+        ));
+
+        return ProjectUpdate::query()
+            ->where('project_updates.status', 'pending')
+            ->whereIn('project_updates.change_type', array_keys(self::TYPE_LABEL))
+            // Menjaga perilaku lama "$u->project" — relasi project membawa global
+            // scope excludeShellDrafts, jadi permintaan pada draft shell tetap tidak ikut.
+            ->whereHas('project')
+            ->where(function ($outer) use ($user, $tipeCommittee) {
+                // Layer 1 = Project Sponsor (selain leadership_change & yang menggantung).
+                $outer->orWhere(fn ($q) => $q
+                    ->where('project_updates.current_layer', CommitteeAssignment::SPONSOR_LAYER)
+                    ->whereNotIn('project_updates.approver_role', ['unassigned', 'idea_committee'])
+                    ->whereExists(fn ($s) => $s
+                        ->selectRaw('1')
+                        ->from('projects as px')
+                        ->whereColumn('px.id', 'project_updates.project_id')
+                        ->where('px.project_sponsor_id', $user->id)));
+
+                // Perubahan Sponsor/Leader: committee layer TERAKHIR chain ide asal.
+                $outer->orWhere(fn ($q) => $q
+                    ->where('project_updates.approver_role', 'idea_committee')
+                    ->whereExists(function ($s) use ($user) {
+                        $s->selectRaw('1')
+                            ->from('committee_assignments as ca')
+                            ->join('projects as px', 'px.id', '=', 'project_updates.project_id')
+                            ->join('ideas as ix', 'ix.idea_id', '=', 'px.idea_id')
+                            ->where('ca.user_id', $user->id);
+
+                        $this->rantaiCommitteeIde($s, 'ca');
+
+                        // "Layer terakhir" = tak ada layer lebih tinggi di chain yang sama.
+                        $s->whereNotExists(function ($n) {
+                            $n->selectRaw('1')->from('committee_assignments as cn');
+                            $this->rantaiCommitteeIde($n, 'cn');
+                            $n->whereColumn('cn.layer', '>', 'ca.layer');
+                        });
+                    }));
+
+                // Layer >= 2: committee sesuai konfigurasi, per jenis perubahan.
+                foreach ($tipeCommittee as $type) {
+                    $outer->orWhere(fn ($q) => $q
+                        ->where('project_updates.change_type', $type)
+                        ->where('project_updates.current_layer', '!=', CommitteeAssignment::SPONSOR_LAYER)
+                        ->whereNotIn('project_updates.approver_role', ['unassigned', 'idea_committee'])
+                        ->whereExists(fn ($s) => $this->committeeLayerExists($s, $type, $user)));
+                }
+            });
+    }
+
+    /**
+     * Predikat "baris $alias termasuk chain committee efektif ide `ix`" —
+     * salinan IdeaWorkflowService::committeeQuery() dalam bentuk SQL:
+     * assignment department-specific mengalahkan yang BU-wide.
+     */
+    private function rantaiCommitteeIde($query, string $alias): void
+    {
+        $query
+            ->where("{$alias}.approval_type", 'idea')
+            ->whereColumn("{$alias}.business_unit_id", 'ix.business_unit_id')
+            ->where(function ($w) use ($alias) {
+                $w->whereColumn("{$alias}.department_id", 'ix.department_id')
+                    ->orWhere(fn ($ww) => $ww
+                        ->whereNull("{$alias}.department_id")
+                        // Alias dibedakan per pemakaian: dua predikat ini bersarang,
+                        // nama tabel turunan yang sama akan saling menimpa.
+                        ->whereNotExists(fn ($s) => $s
+                            ->selectRaw('1')
+                            ->from("committee_assignments as cs_{$alias}")
+                            ->where("cs_{$alias}.approval_type", 'idea')
+                            ->whereColumn("cs_{$alias}.business_unit_id", 'ix.business_unit_id')
+                            ->whereColumn("cs_{$alias}.department_id", 'ix.department_id')));
+            });
+    }
+
+    /**
+     * Predikat "user committee yang memegang layer aktif permintaan ini".
+     *
+     * Bentuknya sengaja sama dengan ProjectApprovalWorkflowService::reviewQueueFor()
+     * — BU + unit efektif + (bila budget-scoped) range tersempit yang memuat total
+     * budget — supaya aturan routing hanya punya SATU bentuk SQL di aplikasi ini.
+     */
+    private function committeeLayerExists($query, string $type, User $user)
+    {
+        $budgetScoped = CommitteeAssignment::usesBudgetRange($type);
+
+        return $query
+            ->selectRaw('1')
+            ->from('committee_assignments as ca')
+            ->join('projects as px', 'px.id', '=', 'project_updates.project_id')
+            ->join('ideas as ix', 'ix.idea_id', '=', 'px.idea_id')
+            ->where('ca.approval_type', $type)
+            ->whereColumn('ca.business_unit_id', 'ix.business_unit_id')
+            ->whereColumn('ca.layer', 'project_updates.current_layer')
+            ->where('ca.user_id', $user->id)
+            ->when($budgetScoped, fn ($q) => $q
+                ->whereRaw(self::TOTAL_BUDGET_SQL . ' BETWEEN ca.budget_min AND ca.budget_max')
+                // Range tersempit menang — meniru matchedBudgetRange().
+                ->whereNotExists(fn ($n) => $n
+                    ->selectRaw('1')
+                    ->from('committee_assignments as cn')
+                    ->whereColumn('cn.approval_type', 'ca.approval_type')
+                    ->whereColumn('cn.business_unit_id', 'ca.business_unit_id')
+                    ->whereRaw('((cn.department_id IS NULL AND ca.department_id IS NULL) OR cn.department_id = ca.department_id)')
+                    ->whereRaw(self::TOTAL_BUDGET_SQL . ' BETWEEN cn.budget_min AND cn.budget_max')
+                    ->whereRaw('(cn.budget_max - cn.budget_min) < (ca.budget_max - ca.budget_min)')))
+            ->where(function ($w) use ($type, $budgetScoped) {
+                // department-specific ATAU BU-wide (bila tak ada yang specific utk unit ide).
+                $w->whereColumn('ca.department_id', 'ix.department_id')
+                    ->orWhere(fn ($ww) => $ww
+                        ->whereNull('ca.department_id')
+                        ->whereNotExists(fn ($s) => $s
+                            ->selectRaw('1')
+                            ->from('committee_assignments as cs')
+                            ->where('cs.approval_type', $type)
+                            ->whereColumn('cs.business_unit_id', 'ix.business_unit_id')
+                            ->whereColumn('cs.department_id', 'ix.department_id')
+                            ->when($budgetScoped, fn ($cq) => $cq->whereRaw(
+                                self::TOTAL_BUDGET_SQL . ' BETWEEN cs.budget_min AND cs.budget_max'
+                            ))));
+            });
     }
 
     /** Permintaan pada satu project yang boleh dinilai $user. */
@@ -472,12 +619,20 @@ class ProjectChangeStagingService
     public function diff(ProjectUpdate $update): array
     {
         $sebelum = (array) $update->payload_before;
+        $payload = (array) $update->payload;
         $baris   = [];
 
-        foreach ((array) $update->payload as $key => $changes) {
+        // Dua pemuatan massal DI DEPAN, lalu tidak ada query lagi di dalam loop.
+        // Sebelumnya setiap kunci payload memanggil $class::find() dan setiap
+        // field ber-id memanggil User::find() — yang terakhir menyeberang ke
+        // koneksi hcis, satu round-trip per nilai.
+        $rows = $this->muatBarisPayload($payload);
+        $nama = $this->muatNamaUser($payload, $sebelum);
+
+        foreach ($payload as $key => $changes) {
             [$class, $id] = array_pad(explode('#', $key), 2, null);
 
-            $row   = class_exists($class) ? $class::find($id) : null;
+            $row   = $rows[$key] ?? null;
             $label = $class === Project::class
                 ? 'Project'
                 : ($row && method_exists($row, 'activityLabel')
@@ -491,13 +646,98 @@ class ProjectChangeStagingService
                     'field'  => $this->fieldLabel($field),
                     // Field ber-id user ditampilkan sebagai NAMA agar riwayat terbaca
                     // orang, bukan angka.
-                    'before' => $this->nilaiTampil($field, $sebelum[$key][$field] ?? null),
-                    'after'  => $this->nilaiTampil($field, $after),
+                    'before' => $this->nilaiTampil($field, $sebelum[$key][$field] ?? null, $nama),
+                    'after'  => $this->nilaiTampil($field, $after, $nama),
                 ];
             }
         }
 
         return $baris;
+    }
+
+    /**
+     * Muat setiap baris yang disebut payload: SATU query per kelas model, bukan
+     * satu per kunci. Kembaliannya dipetakan dengan kunci payload yang sama
+     * ("App\Models\ProjectBudget#12") supaya diff() tinggal mengambilnya.
+     *
+     * Global scope tetap berlaku, persis seperti $class::find() sebelumnya —
+     * mis. Project yang masih draft shell tetap tidak terbaca.
+     *
+     * @return array<string, \Illuminate\Database\Eloquent\Model|null>
+     */
+    private function muatBarisPayload(array $payload): array
+    {
+        $perKelas = [];
+
+        foreach (array_keys($payload) as $key) {
+            [$class, $id] = array_pad(explode('#', (string) $key), 2, null);
+
+            if ($class !== null && $id !== null && class_exists($class)) {
+                $perKelas[$class][] = (string) $id;
+            }
+        }
+
+        $hasil = [];
+
+        foreach ($perKelas as $class => $ids) {
+            $model = $class::whereKey(array_unique($ids))
+                ->get()
+                ->keyBy(fn ($m) => (string) $m->getKey());
+
+            foreach ($ids as $id) {
+                $hasil[$class . '#' . $id] = $model->get($id);
+            }
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Nama setiap user yang disebut payload — sebelum MAUPUN sesudah — dalam
+     * satu query ke koneksi hcis.
+     *
+     * @return \Illuminate\Support\Collection<int, string> id => name
+     */
+    private function muatNamaUser(array $payload, array $sebelum): \Illuminate\Support\Collection
+    {
+        $ids = collect();
+
+        $kumpulkan = function (array $data) use ($ids) {
+            foreach ($data as $changes) {
+                foreach ((array) $changes as $field => $value) {
+                    if (! $this->fieldBerisiUser($field)) {
+                        continue;
+                    }
+
+                    // Nilai bisa skalar (project_sponsor_id) maupun array (pic_user_ids).
+                    foreach ((array) $value as $v) {
+                        if (is_numeric($v)) {
+                            $ids->push((int) $v);
+                        }
+                    }
+                }
+            }
+        };
+
+        $kumpulkan($payload);
+        $kumpulkan($sebelum);
+
+        $unik = $ids->unique()->values();
+
+        // Lewat UserNames (scoped per request): halaman detail memanggil diff()
+        // sekali per change request, dan orang yang sama sering muncul di beberapa.
+        return $unik->isEmpty()
+            ? collect()
+            : app(\App\Support\UserNames::class)->forIds($unik->all());
+    }
+
+    /**
+     * Apakah field ini berisi ID user? Aturannya sengaja dipertahankan apa adanya:
+     * nama yang memuat "user_id" ATAU berakhiran "_id".
+     */
+    private function fieldBerisiUser(string $field): bool
+    {
+        return str_contains($field, 'user_id') || str_ends_with($field, '_id');
     }
 
     /** Nama field jadi label yang enak dibaca: planning_start -> "Planning Start". */
@@ -514,20 +754,25 @@ class ProjectChangeStagingService
         return $khusus[$field] ?? ucwords(str_replace('_', ' ', $field));
     }
 
-    /** Terjemahkan nilai field ber-id user menjadi nama orangnya. */
-    private function nilaiTampil(string $field, $value)
+    /**
+     * Terjemahkan nilai field ber-id user menjadi nama orangnya.
+     *
+     * $nama adalah peta id => name yang sudah dimuat muatNamaUser() untuk SELURUH
+     * diff ini; tidak ada query di sini.
+     */
+    private function nilaiTampil(string $field, $value, \Illuminate\Support\Collection $nama)
     {
-        if ($value === null || $value === '' || ! str_contains($field, 'user_id') && ! str_ends_with($field, '_id')) {
+        if ($value === null || $value === '' || ! $this->fieldBerisiUser($field)) {
             return $value;
         }
 
+        $sebut = fn ($id) => $nama->get((int) $id) ?? ('#' . $id);
+
         if (is_array($value)) {
-            return collect($value)
-                ->map(fn ($id) => optional(User::find($id))->name ?? ('#' . $id))
-                ->implode(', ');
+            return collect($value)->map($sebut)->implode(', ');
         }
 
-        return optional(User::find($value))->name ?? ('#' . $value);
+        return $sebut($value);
     }
 
     /** Tolak: payload dibuang, data tetap seperti semula. */

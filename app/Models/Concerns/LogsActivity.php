@@ -108,9 +108,12 @@ trait LogsActivity
             ->map(fn ($v) => is_numeric($v) ? (int) $v : null)
             ->filter()->unique()->values();
 
+        // Lewat UserNames (scoped per request): operasi massal yang menyentuh id
+        // yang sama berulang kali — mis. menyimpan 20 baris Implementation Plan
+        // dengan PIC yang sama — hanya membaca hcis sekali, bukan sekali per baris.
         $names = $ids->isEmpty()
             ? collect()
-            : User::whereIn('id', $ids->all())->pluck('name', 'id');
+            : app(\App\Support\UserNames::class)->forIds($ids->all());
 
         $label = function ($value) use ($names) {
             $list = $this->activityIdList($value);

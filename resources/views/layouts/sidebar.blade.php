@@ -33,12 +33,12 @@
     // Task Box project: antrean proposal/completion (termasuk keputusan Project
     // Sponsor di Layer 1) DITAMBAH permintaan perubahan & update request yang
     // menunggu keputusan user ini.
-    $changeQueue = app(\App\Services\Project\ProjectChangeStagingService::class)->reviewQueueFor($user)
-        ->concat(app(\App\Services\Project\ProjectUpdateService::class)->reviewQueueFor($user));
-
+    // reviewQueueFor() ketiganya mengembalikan QUERY, jadi yang dikirim ke
+    // database hanya tiga COUNT -- bukan seluruh baris pending.
     $projectTaskCount = app(\App\Services\Project\ProjectApprovalWorkflowService::class)
             ->reviewQueueFor($user)->count()
-        + $changeQueue->count();
+        + app(\App\Services\Project\ProjectChangeStagingService::class)->reviewQueueFor($user)->count()
+        + app(\App\Services\Project\ProjectUpdateService::class)->reviewQueueFor($user)->count();
 
     // Menu Task Box tampil bila user terdaftar sebagai committee review project
     // (proposal/completion/change) di layer mana pun, ATAU sedang punya tugas —

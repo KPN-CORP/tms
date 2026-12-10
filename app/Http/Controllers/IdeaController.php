@@ -81,7 +81,7 @@ class IdeaController extends Controller
         $this->applyListSearchSort($query, $request, self::IDEA_LIST_CONFIG);
 
         // Jumlah per status (kartu ringkasan + angka tab) — sadar search & filter, tanpa sort.
-        $counts = (clone $query)->reorder()->getQuery()
+        $counts = (clone $query)->reorder()->toBase()
             ->select('status', DB::raw('count(*) as c'))
             ->groupBy('status')
             ->pluck('c', 'status');

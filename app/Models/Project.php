@@ -213,7 +213,24 @@ class Project extends Model
     {
         return $this->project_leader_id === $user->id
             && (in_array($this->status, self::EDITABLE_STATUSES, true)
-                || $this->updates()->where('status', 'approved')->exists());
+                || $this->adaUpdateDisetujui());
+    }
+
+    /**
+     * Ada update request yang sudah disetujui tapi belum diterapkan?
+     *
+     * Daftar project menyertakan kolom ini lewat withExists() (lihat
+     * ProjectController::projectList), jadi di sana tidak ada query per baris.
+     * Di luar itu ditanyakan langsung seperti sebelumnya. Kolomnya tidak
+     * bergantung pada user mana pun, sehingga aman dipakai ulang.
+     */
+    private function adaUpdateDisetujui(): bool
+    {
+        if (array_key_exists('has_approved_update', $this->attributes)) {
+            return (bool) $this->attributes['has_approved_update'];
+        }
+
+        return $this->updates()->where('status', 'approved')->exists();
     }
 
     protected $fillable = [
@@ -325,15 +342,21 @@ class Project extends Model
      */
     public function isEditableInPhase(User $user, ?string $phase = null): bool
     {
-        // Selain Leader, pemegang hak ubah Sponsor/Leader juga perlu membuka halaman
-        // dalam mode sunting — mis. Project Sponsor yang hendak mengganti Leader.
-        // Tanpa ini ia hanya mendapat ikon mata (read-only) dari daftar My Project.
-        $hak = $this->leadershipRights($user);
-
         return match ($phase) {
             'implementation' => $this->isTeamMember($user) && $this->isInExecution(),
             'completion'     => false,
-            default          => $this->canLeaderEditProposal($user) || $hak['sponsor'] || $hak['leader'],
+
+            // Selain Leader, pemegang hak ubah Sponsor/Leader juga perlu membuka
+            // halaman dalam mode sunting — mis. Project Sponsor yang hendak
+            // mengganti Leader. Tanpa ini ia hanya mendapat ikon mata (read-only)
+            // dari daftar My Project.
+            //
+            // leadershipRights() DIHITUNG DI SINI SAJA. Dulu ia dipanggil sebelum
+            // match, jadi fase implementation & completion ikut membayarnya
+            // padahal keduanya tidak memakai hasilnya — dua query per baris daftar,
+            // sia-sia.
+            default => $this->canLeaderEditProposal($user)
+                || (($hak = $this->leadershipRights($user))['sponsor'] || $hak['leader']),
         };
     }
 
@@ -380,9 +403,20 @@ class Project extends Model
 
     public function isTeamMember(User $user): bool
     {
-        return $this->project_leader_id === $user->id
-            || $this->project_sponsor_id === $user->id
-            || $this->members()->where('user_id', $user->id)->exists();
+        if ($this->project_leader_id === $user->id || $this->project_sponsor_id === $user->id) {
+            return true;
+        }
+
+        // Bila daftar sudah memuat relasi members (satu query untuk seluruh
+        // halaman), baca dari sana. Tetap benar untuk user mana pun — isinya
+        // bukan jawaban yang sudah dipersempit ke satu orang.
+        if ($this->relationLoaded('members')) {
+            return $this->members->contains(
+                fn (ProjectMember $m) => (int) $m->user_id === (int) $user->id
+            );
+        }
+
+        return $this->members()->where('user_id', $user->id)->exists();
     }
 
     public function businessUnitId(): ?int

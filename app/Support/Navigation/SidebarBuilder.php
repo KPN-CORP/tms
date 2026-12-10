@@ -45,8 +45,23 @@ class SidebarBuilder
 
     private function groups(User $user): array
     {
-        $ideaTasks = $this->ideaTaskCount($user);
-        $projectTasks = $this->projectTaskCount($user);
+        // Ketiga pemeriksaan ini memang dibutuhkan menu lain, jadi dihitung sekali
+        // di sini lalu dipakai ulang -- termasuk sebagai penjaga antrean tugas.
+        $ideaCommittee = $this->isIdeaCommittee($user);
+        $projectCommittee = $this->isProjectCommittee($user);
+        $punyaProject = $this->canManageProject($user);
+
+        $ideaTasks = $ideaCommittee
+            ? $this->ideaWorkflow->reviewQueueFor($user)->count()
+            : 0;
+
+        // Ketiga antrean project SELALU mensyaratkan user berperan pada sesuatu:
+        // Sponsor/Leader/anggota project, committee project, atau committee ide
+        // (penyetuju perubahan Sponsor & Leader). Bila tidak satu pun, jumlahnya
+        // pasti 0 -- jadi tiga COUNT-nya tidak perlu dikirim sama sekali.
+        $projectTasks = ($projectCommittee || $punyaProject || $ideaCommittee)
+            ? $this->projectTaskCount($user)
+            : 0;
 
         $definitions = [
             [null, null, [
@@ -62,14 +77,14 @@ class SidebarBuilder
                         $this->item('projectShell', 'Project Shell', 'projects.shell', active: ['projects.shell', 'projects.shell.progress']),
                     ]),
                 $this->item('ideaTaskBox', 'Task Box', 'ideas.taskbox',
-                    show: $this->isIdeaCommittee($user),
+                    show: $ideaCommittee,
                     badge: $ideaTasks,
                     active: ['ideas.taskbox', 'ideas.review.*', 'projects.create']),
             ]],
 
             ['project', 'Project', [
                 $this->item('myProject', 'My Project', null,
-                    show: $this->canManageProject($user),
+                    show: $punyaProject,
                     active: ['projects.index', 'projects.implementation', 'projects.completion', 'projects.show'],
                     children: [
                         $this->item('projectProposal', 'Project Proposal', 'projects.index', active: ['projects.index'], phase: null),
@@ -77,7 +92,9 @@ class SidebarBuilder
                         $this->item('projectCompletion', 'Project Completion', 'projects.completion', active: ['projects.completion'], phase: 'completion'),
                     ]),
                 $this->item('projectTaskBox', 'Task Box', 'projects.review',
-                    show: $this->isProjectCommittee($user, $projectTasks),
+                    // Committee di layer mana pun, ATAU sedang punya tugas -- yang
+                    // terakhir membuka Task Box untuk Sponsor yang bukan committee.
+                    show: $projectCommittee || $projectTasks > 0,
                     badge: $projectTasks,
                     active: ['projects.review']),
             ]],
@@ -230,16 +247,12 @@ class SidebarBuilder
     /**
      * Jumlah item yang menunggu keputusan user DAN benar-benar bisa ia tindak --
      * gate yang sama dengan tombol Approve/Reject, jadi badge turun sendiri
-     * begitu ia memutus. Dihitung hanya bila menunya memang tampil.
+     * begitu ia memutus.
+     *
+     * Ketiganya mengembalikan QUERY (lihat masing-masing reviewQueueFor), jadi
+     * biayanya tiga COUNT -- bukan memuat seluruh baris pending organisasi lalu
+     * menyaringnya di PHP seperti sebelumnya.
      */
-    private function ideaTaskCount(User $user): int
-    {
-        return $this->isIdeaCommittee($user)
-            ? $this->ideaWorkflow->reviewQueueFor($user)->count()
-            : 0;
-    }
-
-    /** Antrean proposal/completion + permintaan perubahan + update request legacy. */
     private function projectTaskCount(User $user): int
     {
         return $this->projectWorkflow->reviewQueueFor($user)->count()
@@ -247,16 +260,12 @@ class SidebarBuilder
             + $this->updates->reviewQueueFor($user)->count();
     }
 
-    /**
-     * Task Box project tampil bila user committee di layer mana pun, ATAU sedang
-     * punya tugas -- yang terakhir membuka Task Box untuk Sponsor non-committee.
-     */
-    private function isProjectCommittee(User $user, int $taskCount): bool
+    /** Terdaftar sebagai committee pada salah satu alur review project. */
+    private function isProjectCommittee(User $user): bool
     {
-        return $taskCount > 0
-            || CommitteeAssignment::whereIn('approval_type', [
-                'project_proposal', 'project_completion',
-                'team_change', 'plan_indicator_change', 'budget_change',
-            ])->where('user_id', $user->id)->exists();
+        return CommitteeAssignment::whereIn('approval_type', [
+            'project_proposal', 'project_completion',
+            'team_change', 'plan_indicator_change', 'budget_change',
+        ])->where('user_id', $user->id)->exists();
     }
 }

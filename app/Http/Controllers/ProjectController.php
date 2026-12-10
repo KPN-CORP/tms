@@ -45,6 +45,16 @@ class ProjectController extends Controller
     use PreventsConcurrentEdits;
 
     /**
+     * Status Project Shell sebagai ekspresi SQL — diturunkan dari hasil LEFT JOIN,
+     * bukan kolom. SATU definisi: dipakai sort kolom Status, hitungan tab, dan
+     * harus cocok dengan Project::shellStatusFor() serta $filters di shellIndex().
+     */
+    private const SHELL_STATUS_SQL = "case when ps.id is null then 'not_assigned'"
+        . " when ps.is_shell_draft = 1 then 'draft'"
+        . " when ps.status = 'cancelled' then 'cancelled'"
+        . " else 'assigned' end";
+
+    /**
      * Form Create Project Shell dari sebuah ide approved.
      */
     public function create(Request $request)
@@ -390,12 +400,28 @@ class ProjectController extends Controller
         $query = (clone $base)
             ->when($request->filled('bu'), fn ($q) => $q->whereHas('idea', fn ($i) => $i->where('business_unit_name', $request->get('bu'))))
             ->when($request->filled('unit'), fn ($q) => $q->whereHas('idea', fn ($i) => $i->where('department_name', $request->get('unit'))))
-            ->with(['idea.businessUnit', 'sponsor', 'leader']);
+            ->with([
+                'idea.businessUnit', 'sponsor', 'leader',
+                // Dipakai Project::isTeamMember() pada fase implementation —
+                // satu query untuk seluruh halaman, bukan exists() per baris.
+                'members',
+            ])
+            // Dipakai Project::canLeaderEditProposal(). Nilainya ikut sebagai
+            // kolom pada query daftar, jadi tidak menambah round-trip sama sekali.
+            ->withExists(['updates as has_approved_update' => fn ($q) => $q
+                ->reorder()
+                ->where('status', 'approved')]);
 
         $this->applyListSearchSort($query, $request, $config);
 
         // Jumlah per status (angka di tab) — sadar search & filter, sebelum tab.
-        $counts = (clone $query)->reorder()->getQuery()
+        //
+        // toBase(), BUKAN getQuery(): getQuery() mengembalikan query dasar tanpa
+        // menerapkan global scope, sehingga draft shell ikut terhitung padahal
+        // daftarnya sendiri menyembunyikan mereka (lihat Project::booted) — angka
+        // tab jadi lebih besar daripada jumlah baris yang tampil. toBase()
+        // menerapkan scope lebih dulu.
+        $counts = (clone $query)->reorder()->toBase()
             ->select('status', DB::raw('count(*) as c'))
             ->groupBy('status')
             ->pluck('c', 'status');
@@ -413,8 +439,20 @@ class ProjectController extends Controller
         $detailRoute = $opts['detailRoute'] ?? 'projects.show';
         $user = $request->user();
 
+        $projects = $query->paginate($perPage)->withQueryString();
+
+        // Pemeriksaan "committee layer terakhir ide" untuk SELURUH baris halaman
+        // ini dalam satu query, sebelum baris dipetakan. Tanpa ini setiap baris
+        // membayarnya sendiri lewat Project::leadershipRights().
+        if ($phase === null) {
+            app(IdeaWorkflowService::class)->warmLastLayerCommittee(
+                $projects->getCollection()->pluck('idea')->filter(),
+                $user
+            );
+        }
+
         return Inertia::render('Projects/List', [
-            'projects' => $query->paginate($perPage)->withQueryString()->through(
+            'projects' => $projects->through(
                 function (Project $project) use ($detailRoute, $phase, $user) {
                     $params = $phase
                         ? ['project' => $project, 'phase' => $phase]
@@ -517,7 +555,10 @@ class ProjectController extends Controller
             ]);
 
         if (! ReportOverride::aktif($request)) {
-            $base->whereIn('ideas.idea_id', $this->lastLayerCommitteeIdeaIds($user));
+            // Subquery, bukan daftar idea_id yang sudah dimaterialisasi: dulu baris
+            // ini memuat SELURUH ide approved di BU user lalu memeriksa tiap ide
+            // dengan dua query, dan hasilnya ditempelkan ke whereIn.
+            app(IdeaWorkflowService::class)->whereLastLayerCommittee($base, $user);
         }
 
         $config = [
@@ -534,12 +575,7 @@ class ProjectController extends Controller
                 // persis dengan Project::shellStatusFor() dan dengan filter tab
                 // di bawah. Ekspresi ini whitelist milik kode, bukan masukan
                 // pengguna — yang dari request hanyalah kunci 'shell_status'.
-                'shell_status'     => new Expression(
-                    "case when ps.id is null then 'not_assigned'"
-                    ." when ps.is_shell_draft = 1 then 'draft'"
-                    ." when ps.status = 'cancelled' then 'cancelled'"
-                    ." else 'assigned' end"
-                ),
+                'shell_status'     => new Expression(self::SHELL_STATUS_SQL),
                 'created_at'       => 'ideas.created_at',
             ],
             'default_sort' => 'created_at',
@@ -573,8 +609,16 @@ class ProjectController extends Controller
         ];
 
         // Jumlah per status (angka di tab) — sadar search & filter, sebelum tab.
-        $counts = collect($filters)
-            ->map(fn ($filter) => (clone $query)->reorder()->tap($filter)->count());
+        // SATU query ber-GROUP BY atas ekspresi yang sama dengan $filters di atas,
+        // bukan satu COUNT per tab. Status yang tidak muncul tinggal absen dari
+        // hasil; pembacanya di bawah sudah memberi default 0.
+        $counts = (clone $query)->reorder()->toBase()
+            ->select(
+                new Expression(self::SHELL_STATUS_SQL . ' as shell_status'),
+                new Expression('count(*) as c')
+            )
+            ->groupBy(new Expression(self::SHELL_STATUS_SQL))
+            ->pluck('c', 'shell_status');
 
         $tab = array_key_exists($request->get('tab'), $filters) ? $request->get('tab') : 'all';
         if ($tab !== 'all') {
@@ -873,31 +917,28 @@ class ProjectController extends Controller
             ->values();
     }
 
+
+    /** Hasil terkait() per (user, project) selama satu request. */
+    private array $memoTerkait = [];
+
     /**
-     * idea_id dari ide-ide APPROVED yang user ini review di layer TERAKHIR —
-     * dasar menu Project Shell (termasuk ide yang belum dibuatkan shell).
-     * Dipersempit dulu lewat committee assignment BU agar pemeriksaan layer
-     * per ide (di PHP) tidak menyapu seluruh tabel ideas.
+     * Apakah user terkait langsung dengan project ini — pengaju idenya, anggota
+     * tim, Leader, Sponsor, atau committee pada BU project tsb (lihat
+     * Project::scopeRelatedTo).
+     *
+     * Query-nya tidak murah: lima cabang OR, dua di antaranya whereHas, plus satu
+     * EXISTS ber-join. show() dulu menjalankannya DUA KALI berturut-turut dengan
+     * argumen yang sama, dan lima route lampiran menuliskannya ulang satu per satu.
+     * Satu pintu, dan hasilnya ditahan selama request ini.
      */
-    private function lastLayerCommitteeIdeaIds(User $user): array
+    private function terkait(Request $request, Project $project): bool
     {
-        $candidates = Idea::query()
-            ->where('status', 'approved')
-            ->whereExists(function ($sub) use ($user) {
-                $sub->selectRaw('1')
-                    ->from('committee_assignments as ca')
-                    ->where('ca.approval_type', 'idea')
-                    ->where('ca.user_id', $user->id)
-                    ->whereColumn('ca.business_unit_id', 'ideas.business_unit_id');
-            })
-            ->get();
+        $kunci = $request->user()->id . ':' . $project->id;
 
-        $workflow = app(IdeaWorkflowService::class);
-
-        return $candidates
-            ->filter(fn (Idea $idea) => $workflow->isLastLayerCommittee($idea, $user))
-            ->pluck('idea_id')
-            ->all();
+        // ??= hanya mengisi bila belum ada — hasil `false` tetap tersimpan.
+        return $this->memoTerkait[$kunci] ??= Project::relatedTo($request->user()->id)
+            ->whereKey($project->id)
+            ->exists();
     }
 
     /** Boleh melihat Project Shell ini? (committee layer terakhir / Super Admin / leader / sponsor) */
@@ -922,13 +963,10 @@ class ProjectController extends Controller
         // izin report.view saja tidak cukup: di luar Report, Super Admin diperlakukan
         // seperti employee biasa. Yang datang lewat Report dipaksa mode lihat-saja di
         // bawah, kecuali ia memang datang untuk bertindak (act=1).
-        $lewatReport = ! Project::relatedTo($request->user()->id)->whereKey($project->id)->exists()
-            && ReportOverride::aktif($request);
+        $terkait = $this->terkait($request, $project);
+        $lewatReport = ! $terkait && ReportOverride::aktif($request);
 
-        abort_unless(
-            $lewatReport || Project::relatedTo($request->user()->id)->whereKey($project->id)->exists(),
-            403
-        );
+        abort_unless($terkait || $lewatReport, 403);
 
         $project->load([
             'category',
@@ -2181,8 +2219,7 @@ class ProjectController extends Controller
         abort_unless($plan->project_id === $project->id, 404);
         abort_unless($attachment->implementation_plan_id === $plan->id, 404);
         abort_unless(
-            Project::relatedTo($request->user()->id)->whereKey($project->id)->exists()
-                || ReportOverride::aktif($request),
+            $this->terkait($request, $project) || ReportOverride::aktif($request),
             403
         );
 
@@ -2211,8 +2248,7 @@ class ProjectController extends Controller
         abort_unless($budget->project_id === $project->id, 404);
         abort_unless($attachment->project_budget_id === $budget->id, 404);
         abort_unless(
-            Project::relatedTo($request->user()->id)->whereKey($project->id)->exists()
-                || ReportOverride::aktif($request),
+            $this->terkait($request, $project) || ReportOverride::aktif($request),
             403
         );
 
@@ -2263,8 +2299,7 @@ class ProjectController extends Controller
     {
         abort_unless($plan->project_id === $project->id, 404);
         abort_unless(
-            Project::relatedTo($request->user()->id)->whereKey($project->id)->exists()
-                || ReportOverride::aktif($request),
+            $this->terkait($request, $project) || ReportOverride::aktif($request),
             403
         );
         abort_unless($plan->attachment_path, 404, __('messages.abort.no_attachment'));
@@ -2845,8 +2880,7 @@ class ProjectController extends Controller
     {
         abort_unless($attachment->project_id === $project->id, 404);
         abort_unless(
-            Project::relatedTo($request->user()->id)->whereKey($project->id)->exists()
-                || ReportOverride::aktif($request),
+            $this->terkait($request, $project) || ReportOverride::aktif($request),
             403
         );
 
@@ -2858,8 +2892,7 @@ class ProjectController extends Controller
     {
         abort_unless($attachment->project_id === $project->id, 404);
         abort_unless(
-            Project::relatedTo($request->user()->id)->whereKey($project->id)->exists()
-                || ReportOverride::aktif($request),
+            $this->terkait($request, $project) || ReportOverride::aktif($request),
             403
         );
 

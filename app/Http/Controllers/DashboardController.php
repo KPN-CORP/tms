@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ImplementationIndicator;
 use App\Models\KpnBusinessUnit;
 use App\Models\User;
 use App\Services\Dashboard\MetricScopeService;
@@ -82,9 +81,14 @@ class DashboardController extends Controller
 
         $mine = $as === 'myself';
 
+        // Seluruh angka kartu dalam beberapa query bergrup, bukan satu COUNT
+        // per kartu. Definisinya tetap di MetricScopeService.
+        $scope = app(MetricScopeService::class);
+        $counts = $scope->counts($user, $mine, $filters);
+
         return Inertia::render('Dashboard', [
-            'ideaCards' => $this->ideaCards($user, $mine, $filters, $as),
-            'projectCards' => $this->projectCards($user, $mine, $filters, $as),
+            'ideaCards' => $this->ideaCards($counts, $filters, $as),
+            'projectCards' => $this->projectCards($counts, $scope->averageImprovement($user, $mine, $filters), $filters, $as),
             'canActAs' => $canActAs,
             'as' => $as,
             'views' => self::VIEWS,
@@ -112,45 +116,35 @@ class DashboardController extends Controller
      * Cacahnya diambil dari MetricScopeService — definisi yang sama persis dipakai
      * Report saat kartu diklik, sehingga angka dan daftarnya tidak mungkin beda.
      */
-    private function ideaCards(User $user, bool $mine, array $f, string $as): array
+    private function ideaCards(array $counts, array $f, string $as): array
     {
-        $scope = app(MetricScopeService::class);
-
-        $count = fn (string $metric) => $scope->query($metric, $user, $mine, $f)->count();
+        $n = fn (string $metric) => $counts[$metric] ?? 0;
 
         return [
-            $this->card('idea_draft', 'Total Idea Draft', $count('idea_draft'), 'neutral', $f, $as),
-            $this->card('idea_cumulative_submit', 'Cumulative Total Submitted Ideas', $count('idea_cumulative_submit'), 'neutral', $f, $as),
-            $this->card('idea_in_submitted', 'Total Idea in Submitted Status', $count('idea_in_submitted'), 'info', $f, $as),
-            $this->card('idea_approved', 'Total Idea Approved for Implementation', $count('idea_approved'), 'success', $f, $as),
-            $this->card('idea_projects_generated', 'Cumulative Total Project Generated from Approved Idea', $count('idea_projects_generated'), 'brand', $f, $as),
+            $this->card('idea_draft', 'Total Idea Draft', $n('idea_draft'), 'neutral', $f, $as),
+            $this->card('idea_cumulative_submit', 'Cumulative Total Submitted Ideas', $n('idea_cumulative_submit'), 'neutral', $f, $as),
+            $this->card('idea_in_submitted', 'Total Idea in Submitted Status', $n('idea_in_submitted'), 'info', $f, $as),
+            $this->card('idea_approved', 'Total Idea Approved for Implementation', $n('idea_approved'), 'success', $f, $as),
+            $this->card('idea_projects_generated', 'Cumulative Total Project Generated from Approved Idea', $n('idea_projects_generated'), 'brand', $f, $as),
         ];
     }
 
     /** 6 metrik Project pada Dashboard Matrix. */
-    private function projectCards(User $user, bool $mine, array $f, string $as): array
+    private function projectCards(array $counts, float $avgImprovement, array $f, string $as): array
     {
-        $scope = app(MetricScopeService::class);
-
-        $count = fn (string $metric) => $scope->query($metric, $user, $mine, $f)->count();
-
-        // Rata-rata improvement dihitung dari indikator milik project yang selesai —
-        // himpunan project-nya sama dengan kartu "Total Completed Projects".
-        $avgImprovement = ImplementationIndicator::whereIn(
-            'project_id',
-            $scope->query('project_completed', $user, $mine, $f)->pluck('id')
-        )->avg('improvement');
+        $n = fn (string $metric) => $counts[$metric] ?? 0;
 
         return [
-            $this->card('project_in_submitted', 'Total Project in Submitted Status', $count('project_in_submitted'), 'info', $f, $as),
-            $this->card('project_cumulative_appr', 'Cumulative Total Approved Projects', $count('project_cumulative_appr'), 'success', $f, $as),
-            $this->card('project_ongoing', 'Total Project in Ongoing Status', $count('project_ongoing'), 'neutral', $f, $as),
-            $this->card('project_delayed', 'Total Projects in Delayed Status', $count('project_delayed'), 'warning', $f, $as),
-            $this->card('project_completed', 'Total Completed Projects', $count('project_completed'), 'success', $f, $as),
+            $this->card('project_in_submitted', 'Total Project in Submitted Status', $n('project_in_submitted'), 'info', $f, $as),
+            $this->card('project_cumulative_appr', 'Cumulative Total Approved Projects', $n('project_cumulative_appr'), 'success', $f, $as),
+            $this->card('project_ongoing', 'Total Project in Ongoing Status', $n('project_ongoing'), 'neutral', $f, $as),
+            $this->card('project_delayed', 'Total Projects in Delayed Status', $n('project_delayed'), 'warning', $f, $as),
+            $this->card('project_completed', 'Total Completed Projects', $n('project_completed'), 'success', $f, $as),
             $this->card(
                 'project_avg_improvement',
                 'Average % Improvement',
-                $avgImprovement ? round((float) $avgImprovement, 2) : 0,
+                // 0 tetap ditampilkan sebagai 0, bukan string kosong.
+                $avgImprovement ?: 0,
                 'neutral',
                 $f,
                 $as,

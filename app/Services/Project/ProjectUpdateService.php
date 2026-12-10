@@ -18,6 +18,12 @@ use Illuminate\Support\Collection;
  */
 class ProjectUpdateService
 {
+    /**
+     * Total budget project sebagai subquery, dipakai reviewQueueFor().
+     * Alias 'px' karena tabel project di-join ke dalam subquery, bukan terluar.
+     */
+    private const TOTAL_BUDGET_SQL = '(SELECT COALESCE(SUM(pb.qty * pb.unit_price), 0) FROM project_budgets pb WHERE pb.project_id = px.id)';
+
     public function resolveApprover(string $changeType, bool $requesterIsSponsor): string
     {
         return match ($changeType) {
@@ -87,12 +93,51 @@ class ProjectUpdateService
      */
     public function reviewQueueFor(User $user)
     {
-        return ProjectUpdate::with('project')
-            ->where('status', 'pending')
-            ->whereIn('change_type', $this->legacyTypes())
-            ->get()
-            ->filter(fn ($u) => $u->project && $this->isReviewer($u, $user))
-            ->values();
+        return ProjectUpdate::query()
+            ->where('project_updates.status', 'pending')
+            ->whereIn('project_updates.change_type', $this->legacyTypes())
+            // Menjaga perilaku lama "$u->project": relasi project membawa global
+            // scope excludeShellDrafts, jadi draft shell tetap tidak ikut.
+            ->whereHas('project')
+            ->where(function ($outer) use ($user) {
+                // approver_role 'sponsor' -> Project Sponsor project ybs.
+                $outer->orWhere(fn ($q) => $q
+                    ->where('project_updates.approver_role', 'sponsor')
+                    ->whereExists(fn ($s) => $s
+                        ->selectRaw('1')
+                        ->from('projects as px')
+                        ->whereColumn('px.id', 'project_updates.project_id')
+                        ->where('px.project_sponsor_id', $user->id)));
+
+                // approver_role 'committee' -> proposalCommitteeLastLayer():
+                // committee project_proposal pada layer TERTINGGI yang range
+                // budgetnya memuat total budget project. Sengaja TIDAK memakai
+                // dimensi department maupun aturan "range tersempit" — aturan
+                // alur lama ini memang lebih longgar, dan menyamakannya di sini
+                // akan diam-diam mengubah siapa yang boleh memutus.
+                $outer->orWhere(fn ($q) => $q
+                    ->where('project_updates.approver_role', 'committee')
+                    ->whereExists(fn ($s) => $s
+                        ->selectRaw('1')
+                        ->from('committee_assignments as ca')
+                        ->join('projects as px', 'px.id', '=', 'project_updates.project_id')
+                        ->join('ideas as ix', 'ix.idea_id', '=', 'px.idea_id')
+                        ->where('ca.approval_type', 'project_proposal')
+                        ->whereColumn('ca.business_unit_id', 'ix.business_unit_id')
+                        ->whereRaw(self::TOTAL_BUDGET_SQL . ' BETWEEN ca.budget_min AND ca.budget_max')
+                        ->where('ca.user_id', $user->id)
+                        // Layer tertinggi = tak ada layer di atasnya pada himpunan yang sama.
+                        ->whereNotExists(fn ($n) => $n
+                            ->selectRaw('1')
+                            ->from('committee_assignments as cn')
+                            ->where('cn.approval_type', 'project_proposal')
+                            ->whereColumn('cn.business_unit_id', 'ix.business_unit_id')
+                            ->whereRaw(self::TOTAL_BUDGET_SQL . ' BETWEEN cn.budget_min AND cn.budget_max')
+                            ->whereColumn('cn.layer', '>', 'ca.layer'))));
+
+                // 'auto' / 'idea_committee' / 'unassigned' tidak pernah masuk antrean
+                // siapa pun — sama seperti cabang default isReviewer().
+            });
     }
 
     public function isReviewer(ProjectUpdate $update, User $user): bool

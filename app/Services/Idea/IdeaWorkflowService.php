@@ -23,6 +23,9 @@ use Illuminate\Support\Facades\DB;
  */
 class IdeaWorkflowService
 {
+    /** Hasil isLastLayerCommittee() per (ide, user) selama satu request. */
+    private array $memoLayerTerakhir = [];
+
     /** Catatan pada approval otomatis (pengaju = committee layer tsb). */
     public const AUTO_APPROVE_NOTE = 'Auto-approved: the submitter is the assigned committee for this layer.';
 
@@ -168,12 +171,51 @@ class IdeaWorkflowService
 
     public function isLastLayerCommittee(Idea $idea, User $user): bool
     {
+        $kunci = $idea->getKey() . ':' . $user->id;
+
+        if (array_key_exists($kunci, $this->memoLayerTerakhir)) {
+            return $this->memoLayerTerakhir[$kunci];
+        }
+
         $max = $this->maxLayer($idea);
 
-        return $max && (clone $this->committeeQuery($idea))
+        return $this->memoLayerTerakhir[$kunci] = (bool) ($max && (clone $this->committeeQuery($idea))
             ->where('layer', $max)
             ->where('user_id', $user->id)
-            ->exists();
+            ->exists());
+    }
+
+    /**
+     * Jawab isLastLayerCommittee() untuk BANYAK ide sekaligus, dalam satu query.
+     *
+     * Daftar project memanggilnya sekali untuk seluruh baris halaman sebelum
+     * baris dipetakan; sesudah itu isLastLayerCommittee() hanya membaca memo.
+     * Tanpa ini setiap baris membayar dua query (max layer + exists) lewat
+     * Project::leadershipRights().
+     *
+     * @param iterable<Idea|int> $ideas
+     */
+    public function warmLastLayerCommittee(iterable $ideas, User $user): void
+    {
+        $ids = collect($ideas)
+            ->filter()
+            ->map(fn ($i) => $i instanceof Idea ? (int) $i->getKey() : (int) $i)
+            ->unique()
+            ->reject(fn (int $id) => array_key_exists($id . ':' . $user->id, $this->memoLayerTerakhir))
+            ->values();
+
+        if ($ids->isEmpty()) {
+            return;
+        }
+
+        $cocok = $this->whereLastLayerCommittee(Idea::query()->whereKey($ids->all()), $user)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->flip();
+
+        foreach ($ids as $id) {
+            $this->memoLayerTerakhir[$id . ':' . $user->id] = $cocok->has($id);
+        }
     }
 
     /**
@@ -313,23 +355,10 @@ class IdeaWorkflowService
             ->whereExists(function ($q) use ($user) {
                 $q->selectRaw('1')
                     ->from('committee_assignments as ca')
-                    ->where('ca.approval_type', 'idea')
-                    ->whereColumn('ca.business_unit_id', 'ideas.business_unit_id')
                     ->whereColumn('ca.layer', 'ideas.current_layer')
-                    ->where('ca.user_id', $user->id)
-                    ->where(function ($w) {
-                        $w->whereColumn('ca.department_id', 'ideas.department_id')
-                            ->orWhere(function ($ww) {
-                                $ww->whereNull('ca.department_id')
-                                    ->whereNotExists(function ($s) {
-                                        $s->selectRaw('1')
-                                            ->from('committee_assignments as cs')
-                                            ->where('cs.approval_type', 'idea')
-                                            ->whereColumn('cs.business_unit_id', 'ideas.business_unit_id')
-                                            ->whereColumn('cs.department_id', 'ideas.department_id');
-                                    });
-                            });
-                    });
+                    ->where('ca.user_id', $user->id);
+
+                $this->rantaiCommittee($q, 'ca');
             });
     }
 
@@ -347,23 +376,66 @@ class IdeaWorkflowService
             ->whereExists(function ($q) use ($user) {
                 $q->selectRaw('1')
                     ->from('committee_assignments as ca')
-                    ->where('ca.approval_type', 'idea')
-                    ->whereColumn('ca.business_unit_id', 'ideas.business_unit_id')
                     ->whereColumn('ca.layer', '<=', 'ideas.current_layer') // ide sudah mencapai layer user
-                    ->where('ca.user_id', $user->id)
-                    ->where(function ($w) {
-                        $w->whereColumn('ca.department_id', 'ideas.department_id')
-                            ->orWhere(function ($ww) {
-                                $ww->whereNull('ca.department_id')
-                                    ->whereNotExists(function ($s) {
-                                        $s->selectRaw('1')
-                                            ->from('committee_assignments as cs')
-                                            ->where('cs.approval_type', 'idea')
-                                            ->whereColumn('cs.business_unit_id', 'ideas.business_unit_id')
-                                            ->whereColumn('cs.department_id', 'ideas.department_id');
-                                    });
-                            });
-                    });
+                    ->where('ca.user_id', $user->id);
+
+                $this->rantaiCommittee($q, 'ca');
             });
+    }
+
+    /**
+     * Predikat "baris $alias termasuk chain committee efektif ide `ideas`" —
+     * bentuk SQL dari committeeQuery(): approval_type 'idea', BU yang sama, dan
+     * aturan department-specific mengalahkan BU-wide.
+     *
+     * SATU definisi untuk reviewQueueFor(), taskBoxQueueFor() dan
+     * whereLastLayerCommittee(); aturan routing ini tidak boleh punya dua bentuk
+     * yang bisa berbeda diam-diam.
+     */
+    private function rantaiCommittee($query, string $alias): void
+    {
+        $query
+            ->where("{$alias}.approval_type", 'idea')
+            ->whereColumn("{$alias}.business_unit_id", 'ideas.business_unit_id')
+            ->where(function ($w) use ($alias) {
+                $w->whereColumn("{$alias}.department_id", 'ideas.department_id')
+                    ->orWhere(fn ($ww) => $ww
+                        ->whereNull("{$alias}.department_id")
+                        // Alias dibedakan per pemakaian: predikat ini bisa bersarang.
+                        ->whereNotExists(fn ($s) => $s
+                            ->selectRaw('1')
+                            ->from("committee_assignments as cs_{$alias}")
+                            ->where("cs_{$alias}.approval_type", 'idea')
+                            ->whereColumn("cs_{$alias}.business_unit_id", 'ideas.business_unit_id')
+                            ->whereColumn("cs_{$alias}.department_id", 'ideas.department_id')));
+            });
+    }
+
+    /**
+     * Batasi query `ideas` ke ide yang committee layer TERAKHIR-nya adalah $user.
+     *
+     * Bentuk SQL dari isLastLayerCommittee(). Dipakai menu Project Shell, yang
+     * dulu memuat SELURUH ide approved di BU user lalu memanggil
+     * isLastLayerCommittee() per baris — dua query per ide, lalu daftar idea_id
+     * hasilnya ditempelkan ke whereIn.
+     *
+     * "Layer terakhir" dinyatakan sebagai "tidak ada layer yang lebih tinggi pada
+     * chain yang sama", sehingga tidak perlu menghitung max(layer) lebih dulu.
+     */
+    public function whereLastLayerCommittee(Builder $query, User $user): Builder
+    {
+        return $query->whereExists(function ($q) use ($user) {
+            $q->selectRaw('1')
+                ->from('committee_assignments as ca')
+                ->where('ca.user_id', $user->id);
+
+            $this->rantaiCommittee($q, 'ca');
+
+            $q->whereNotExists(function ($n) {
+                $n->selectRaw('1')->from('committee_assignments as cn');
+                $this->rantaiCommittee($n, 'cn');
+                $n->whereColumn('cn.layer', '>', 'ca.layer');
+            });
+        });
     }
 }

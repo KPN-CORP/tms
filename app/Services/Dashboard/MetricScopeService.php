@@ -3,9 +3,11 @@
 namespace App\Services\Dashboard;
 
 use App\Models\Idea;
+use App\Models\ImplementationIndicator;
 use App\Models\Project;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Definisi TUNGGAL setiap metrik Dashboard.
@@ -75,6 +77,78 @@ class MetricScopeService
             'statuses' => ['completed'],
         ],
     ];
+
+    /**
+     * Cacah SELURUH metrik sekaligus.
+     *
+     * Metrik yang hanya berbeda pada daftar status berbagi satu basis query, jadi
+     * satu GROUP BY status mengisi semua kartunya — bukan satu COUNT per kartu.
+     * Dashboard dulu mengirim 11 COUNT terpisah untuk 11 kartu yang sebagian besar
+     * membaca tabel yang sama.
+     *
+     * Metrik ber-'source' (basis berbeda) atau tanpa daftar status tetap dihitung
+     * sendiri; dasarnya tetap query() yang sama, jadi angkanya tidak mungkin
+     * berbeda dari daftar baris yang dibuka Report.
+     *
+     * @return array<string, int> kunci metrik => jumlah baris
+     */
+    public function counts(User $user, bool $mine, array $f): array
+    {
+        $hasil = [];
+
+        foreach (['idea', 'project'] as $kind) {
+            $berstatus = collect(self::METRICS)->filter(
+                fn (array $def) => $def['kind'] === $kind
+                    && ($def['source'] ?? null) === null
+                    && ! empty($def['statuses'])
+            );
+
+            if ($berstatus->isEmpty()) {
+                continue;
+            }
+
+            $base = $kind === 'idea'
+                ? $this->ideaScope($user, $mine, $f)
+                : $this->projectScope($user, $mine, $f);
+
+            // pluck() pada builder Eloquent lewat toBase(), sehingga global scope
+            // (mis. excludeShellDrafts pada Project) tetap diterapkan.
+            $perStatus = $base
+                ->select('status', DB::raw('count(*) as c'))
+                ->groupBy('status')
+                ->pluck('c', 'status');
+
+            foreach ($berstatus as $key => $def) {
+                $hasil[$key] = (int) collect($def['statuses'])
+                    ->sum(fn (string $status) => (int) $perStatus->get($status, 0));
+            }
+        }
+
+        // Sisanya: basis query-nya sendiri, jadi tidak bisa ikut pengelompokan di atas.
+        foreach (array_keys(self::METRICS) as $key) {
+            $hasil[$key] ??= $this->query($key, $user, $mine, $f)->count();
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Rata-rata % improvement dari indikator milik project yang SELESAI —
+     * himpunan project-nya sama persis dengan kartu "Total Completed Projects".
+     *
+     * Daftar id project dikirim sebagai SUBQUERY, bukan di-pluck lebih dulu lalu
+     * ditempelkan ke whereIn: jumlah project selesai tidak terbatas.
+     */
+    public function averageImprovement(User $user, bool $mine, array $f): float
+    {
+        $selesai = $this->query('project_completed', $user, $mine, $f)
+            ->select('projects.id')
+            ->toBase();
+
+        $avg = ImplementationIndicator::whereIn('project_id', $selesai)->avg('improvement');
+
+        return $avg === null ? 0.0 : round((float) $avg, 2);
+    }
 
     public static function exists(?string $metric): bool
     {

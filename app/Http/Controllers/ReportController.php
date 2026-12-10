@@ -47,7 +47,7 @@ class ReportController extends Controller
         [$query, $config] = $this->queryFor($type, $request);
 
         // Hitungan per status untuk tab — sadar filter & search, tanpa sort.
-        $counts = (clone $query)->reorder()->getQuery()
+        $counts = (clone $query)->reorder()->toBase()
             ->select('status', DB::raw('count(*) as c'))
             ->groupBy('status')
             ->pluck('c', 'status');
