@@ -76,9 +76,14 @@ const trimWeight = (value: number): string => String(Number(value.toFixed(2)));
     <UiPageHeader
         :title="project.project_name || t.common.untitled"
         :back-href="urls.back"
+        :back-label="t.projects.shellTitle"
+        :current="t.common.detail"
     >
+        <template #meta>
+            <UiBadge :tone="projectTone(project.status)" dot>{{ statusText }}</UiBadge>
+        </template>
+
         <template #actions>
-            <UiBadge :tone="projectTone(project.status)" size="md" dot>{{ statusText }}</UiBadge>
             <UiButton variant="secondary" :href="urls.detail" :external="detailIsExternal">
                 {{ t.projects.openFullDetail }}
             </UiButton>

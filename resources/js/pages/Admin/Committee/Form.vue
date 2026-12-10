@@ -267,7 +267,7 @@ const pageTitle = computed(() =>
 <template>
     <Head :title="pageTitle" />
 
-    <UiPageHeader :title="pageTitle" :back-href="urls.index" />
+    <UiPageHeader :title="pageTitle" :back-href="urls.index" :back-label="t.admin.committee.head" :current="isEdit ? t.common.edit : t.common.create" />
 
     <div class="space-y-5">
         <ul
@@ -415,6 +415,11 @@ const pageTitle = computed(() =>
                 class="mt-4"
                 @click="visible = Math.min(maxLayers, visible + 1)"
             >
+                <template #icon>
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path d="M10 4.25a.75.75 0 0 1 .75.75v4.25H15a.75.75 0 0 1 0 1.5h-4.25V15a.75.75 0 0 1-1.5 0v-4.25H5a.75.75 0 0 1 0-1.5h4.25V5a.75.75 0 0 1 .75-.75Z" />
+                    </svg>
+                </template>
                 {{ t.admin.committee.addLayer }}
             </UiButton>
 

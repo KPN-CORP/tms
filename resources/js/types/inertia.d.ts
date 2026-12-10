@@ -7,6 +7,8 @@ export interface NavItem {
     key: string;
     /** Teks cadangan dari server, dipakai bila kuncinya belum diterjemahkan. */
     label: string;
+    /** Nama ikon di NavIcon.vue; null = tanpa ikon (sub-menu). */
+    icon: string | null;
     href: string | null;
     badge: number;
     active: boolean;

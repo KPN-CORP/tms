@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, useSlots, watch } from 'vue';
+import { computed, inject, onMounted, ref, useSlots, watch } from 'vue';
+import { SECTION_STATIC } from './types';
 
 /**
  * Section pada halaman Project Detail: header merah yang bisa dibuka-tutup,
@@ -21,23 +22,28 @@ const props = withDefaults(
 );
 
 const slots = useSlots();
-const open = ref(props.defaultOpen);
+const isStatic = inject<boolean>(SECTION_STATIC, false);
+const stored = ref(props.defaultOpen);
+const open = computed({
+    get: () => isStatic || stored.value,
+    set: (value: boolean) => (stored.value = value),
+});
 
 const fullKey = `proj.sec.${props.storageKey}`;
 
 onMounted(() => {
     try {
-        const stored = localStorage.getItem(fullKey);
+        const saved = localStorage.getItem(fullKey);
 
-        if (stored !== null) {
-            open.value = stored === '1';
+        if (saved !== null) {
+            open.value = saved === '1';
         }
     } catch {
         // Mode privat memblokir localStorage — pakai nilai bawaan saja.
     }
 });
 
-watch(open, (value) => {
+watch(stored, (value) => {
     try {
         localStorage.setItem(fullKey, value ? '1' : '0');
     } catch {
@@ -51,11 +57,13 @@ watch(open, (value) => {
         :id="anchor"
         class="scroll-mt-6 overflow-hidden rounded-card border border-line bg-surface shadow-card"
     >
-        <button
-            type="button"
-            class="flex w-full items-center justify-between gap-3 border-b border-line bg-surface-muted/70 px-5 py-3.5 text-left text-sm font-semibold text-ink transition-colors hover:bg-surface-muted"
-            :aria-expanded="open"
-            @click="open = !open"
+        <component
+            :is="isStatic ? 'div' : 'button'"
+            :type="isStatic ? undefined : 'button'"
+            class="flex w-full items-center justify-between gap-3 border-b border-line bg-surface-muted/70 px-5 py-3.5 text-left text-sm font-semibold text-ink transition-colors"
+            :class="isStatic ? '' : 'hover:bg-surface-muted'"
+            :aria-expanded="isStatic ? undefined : open"
+            @click="isStatic || (open = !open)"
         >
             <span class="flex items-center gap-3">
                 {{ title }}
@@ -63,6 +71,7 @@ watch(open, (value) => {
             </span>
 
             <svg
+                v-if="!isStatic"
                 class="h-4 w-4 shrink-0 transition-transform"
                 :class="open ? '' : 'rotate-180'"
                 fill="none"
@@ -73,7 +82,7 @@ watch(open, (value) => {
             >
                 <path stroke-linecap="round" stroke-linejoin="round" d="m18 15-6-6-6 6" />
             </svg>
-        </button>
+        </component>
 
         <div v-show="open">
             <slot name="raw">

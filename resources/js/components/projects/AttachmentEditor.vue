@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { UiActionButton } from '@/components/ui';
 import { router } from '@inertiajs/vue3';
 import { useConfirm } from '@/composables/useConfirm';
 import { tr, useLocale } from '@/composables/useLocale';
@@ -49,13 +50,7 @@ const remove = async (attachment: RowAttachment): Promise<void> => {
                 <span class="truncate">{{ attachment.file_name }}</span>
             </a>
 
-            <button
-                type="button"
-                class="shrink-0 text-xs font-medium text-danger hover:underline"
-                @click="remove(attachment)"
-            >
-                {{ t.common.delete }}
-            </button>
+            <UiActionButton action="delete" class="shrink-0" @click="remove(attachment)" />
         </li>
     </ul>
 </template>

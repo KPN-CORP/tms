@@ -5,6 +5,7 @@ import { route } from 'ziggy-js';
 import {
     AppLink,
     UiBadge,
+    UiActionButton,
     UiButton,
     UiCard,
     UiDateTime,
@@ -16,7 +17,7 @@ import {
     UiTh,
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
-import TabBar from '@/components/list/TabBar.vue';
+import TabSelect from '@/components/list/TabSelect.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { tr, useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
@@ -177,12 +178,14 @@ const heading = computed(() => {
         <ListToolbar
             :filters="filters"
             :business-units="buOptions"
-            :active="hasActiveFilters()"
+            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
             :search-placeholder="isIdea ? t.reports.searchIdea : t.reports.searchProject"
             @reset="reset"
-        />
-
-        <TabBar :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+        >
+            <template #extra>
+                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+            </template>
+        </ListToolbar>
 
         <UiTable
             :loading="loading"
@@ -229,35 +232,20 @@ const heading = computed(() => {
                 </UiTd>
 
                 <UiTd align="right" nowrap>
-                    <div class="flex items-center justify-end gap-1.5">
-                        <!-- Pensil: bertindak atas nama committee layer aktif.
-                             Hanya muncul untuk pemegang 'override.role' pada baris
-                             yang memang masih menunggu keputusan. -->
-                        <AppLink
+                    <div class="flex items-center justify-end gap-2">
+                        <!-- Bertindak atas nama committee layer aktif. Hanya muncul
+                             untuk pemegang 'override.role' pada baris yang memang
+                             masih menunggu keputusan. -->
+                        <UiActionButton
                             v-if="row.urls.override"
+                            icon="pencil"
+                            tone="warning"
+                            :label="t.reports.actAsCommittee"
+                            :title="t.reports.actAsCommitteeTitle"
                             :href="row.urls.override"
                             :external="detailIsExternal"
-                            class="inline-flex h-8 w-8 items-center justify-center rounded-control border border-warning/40 text-warning-ink transition-colors hover:bg-warning-soft"
-                            :title="t.reports.actAsCommitteeTitle"
-                        >
-                            <span class="sr-only">{{ t.reports.actAsCommittee }}</span>
-                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5Z" />
-                            </svg>
-                        </AppLink>
-
-                        <AppLink
-                            :href="row.urls.detail"
-                            :external="detailIsExternal"
-                            class="inline-flex h-8 w-8 items-center justify-center rounded-control border border-line-strong text-ink-muted transition-colors hover:bg-surface-muted"
-                            :title="t.list.viewDetail"
-                        >
-                            <span class="sr-only">{{ t.list.viewDetail }}</span>
-                            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
-                                <circle cx="12" cy="12" r="2.5" />
-                            </svg>
-                        </AppLink>
+                        />
+                        <UiActionButton action="detail" :href="row.urls.detail" :external="detailIsExternal" />
                     </div>
                 </UiTd>
             </tr>

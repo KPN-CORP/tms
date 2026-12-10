@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import { route } from 'ziggy-js';
 import {
+    UiActionButton,
     UiBadge,
     UiButton,
     UiCard,
@@ -14,7 +15,7 @@ import {
     UiTh,
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
-import TabBar from '@/components/list/TabBar.vue';
+import TabSelect from '@/components/list/TabSelect.vue';
 import MetricNotice from '@/components/list/MetricNotice.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useConfirm } from '@/composables/useConfirm';
@@ -59,6 +60,8 @@ const { filters, loading, sortBy, setPage, reset, hasActiveFilters } = useListQu
 const { confirm } = useConfirm();
 const { t } = useLocale();
 const { ideaStatus } = useLabels();
+
+const activeTab = computed(() => (filters.tab as string | undefined) || 'all');
 
 const selectTab = (key: string): void => {
     filters.tab = key;
@@ -106,16 +109,18 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <MetricNotice v-if="metric && metricLabel" :label="metricLabel" :clear-href="route('ideas.index')" />
 
-    <TabBar :tabs="tabs" :active="filters.tab as string" class="mb-4" @select="selectTab" />
-
     <UiCard flush>
         <ListToolbar
             :filters="filters"
             :business-units="buOptions"
-            :active="hasActiveFilters()"
+            :active="hasActiveFilters() || activeTab !== 'all'"
             :search-placeholder="t.ideas.searchPlaceholder"
             @reset="reset"
-        />
+        >
+            <template #extra>
+                <TabSelect :tabs="tabs" :active="activeTab" @select="selectTab" />
+            </template>
+        </ListToolbar>
 
         <UiTable
             :loading="loading"
@@ -163,17 +168,11 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
                 <UiTd align="right">
                     <div class="flex items-center justify-end gap-2">
                         <template v-if="idea.can_edit">
-                            <UiButton size="sm" variant="secondary" :href="idea.urls.edit">
-                                {{ t.common.edit }}
-                            </UiButton>
-                            <UiButton size="sm" variant="ghost" class="text-danger" @click="destroy(idea)">
-                                {{ t.common.delete }}
-                            </UiButton>
+                            <UiActionButton action="edit" :href="idea.urls.edit" />
+                            <UiActionButton action="delete" @click="destroy(idea)" />
                         </template>
 
-                        <UiButton v-else size="sm" variant="secondary" :href="idea.urls.show">
-                            {{ t.common.detail }}
-                        </UiButton>
+                        <UiActionButton v-else action="detail" :href="idea.urls.show" />
                     </div>
                 </UiTd>
             </tr>

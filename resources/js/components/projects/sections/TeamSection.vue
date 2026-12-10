@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import {
+    UiActionButton,
     UiButton,
     UiCombobox,
     UiField,
@@ -213,13 +214,9 @@ const columns = computed(() => (props.canEdit ? 3 : 2));
                     <UiTd>{{ member.role ?? '-' }}</UiTd>
 
                     <UiTd v-if="canEdit" align="right">
-                        <div class="flex items-center justify-end gap-3 text-xs">
-                            <button type="button" class="font-medium text-brand hover:underline" @click="openEdit(member)">
-                                {{ t.common.edit }}
-                            </button>
-                            <button type="button" class="font-medium text-danger hover:underline" @click="remove(member)">
-                                {{ t.common.delete }}
-                            </button>
+                        <div class="flex items-center justify-end gap-2">
+                            <UiActionButton action="edit" @click="openEdit(member)" />
+                            <UiActionButton action="delete" @click="remove(member)" />
                         </div>
                     </UiTd>
                 </tr>
@@ -228,7 +225,7 @@ const columns = computed(() => (props.canEdit ? 3 : 2));
             <UiListFooter v-model:per-page="perPage" :meta="meta" @page="setPage" />
 
             <div v-if="canEdit" class="flex justify-end border-t border-line p-4">
-                <UiButton size="sm" @click="openAdd">{{ t.projects.team.addMember }}</UiButton>
+                <UiActionButton action="add" :label="t.projects.team.addMember" @click="openAdd" />
             </div>
         </template>
     </CollapsibleSection>
@@ -316,9 +313,7 @@ const columns = computed(() => (props.canEdit ? 3 : 2));
             </div>
         </div>
 
-        <UiButton size="sm" variant="secondary" class="mt-3" @click="addRow">
-            {{ t.projects.team.addRow }}
-        </UiButton>
+        <UiActionButton action="add" tone="neutral" :label="t.projects.team.addRow" class="mt-3" @click="addRow" />
 
         <p v-if="addError" class="mt-2 text-sm text-danger">{{ addError }}</p>
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import AppLink from '@/components/ui/AppLink.vue';
+import NavIcon from './NavIcon.vue';
 import { cx } from '@/lib/format';
 import { tr, useLocale } from '@/composables/useLocale';
 import type { NavItem } from '@/types/inertia';
@@ -62,6 +63,7 @@ const stateClasses = (active: boolean): string =>
             :aria-expanded="expanded"
             @click="expanded = !expanded"
         >
+            <NavIcon v-if="item.icon && !depth" :name="item.icon" />
             <span class="truncate">{{ label }}</span>
 
             <svg
@@ -96,6 +98,7 @@ const stateClasses = (active: boolean): string =>
         :aria-current="item.active ? 'page' : undefined"
         @click="emit('navigate', item)"
     >
+        <NavIcon v-if="item.icon && !depth" :name="item.icon" />
         <span class="truncate">{{ label }}</span>
 
         <!-- Badge = tugas yang menunggu keputusan user ini. -->

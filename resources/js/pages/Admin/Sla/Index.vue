@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
     UiBadge,
+    UiActionButton,
     UiButton,
     UiCard,
     UiField,
@@ -180,15 +181,13 @@ const remove = async (setting: Setting): Promise<void> => {
 
                     <UiTd align="right">
                         <div class="flex items-center justify-end gap-2">
-                            <UiButton size="sm" variant="subtle" @click="toggle(setting)">
-                                {{ setting.is_active ? t.admin.sla.deactivate : t.admin.sla.activate }}
-                            </UiButton>
-                            <UiButton size="sm" variant="secondary" :href="setting.urls.edit">
-                                {{ t.common.edit }}
-                            </UiButton>
-                            <UiButton size="sm" variant="danger" @click="remove(setting)">
-                                {{ t.common.delete }}
-                            </UiButton>
+                            <UiActionButton
+                                action="toggle"
+                                :label="setting.is_active ? t.admin.sla.deactivate : t.admin.sla.activate"
+                                @click="toggle(setting)"
+                            />
+                            <UiActionButton action="edit" :href="setting.urls.edit" />
+                            <UiActionButton action="delete" @click="remove(setting)" />
                         </div>
                     </UiTd>
                 </tr>

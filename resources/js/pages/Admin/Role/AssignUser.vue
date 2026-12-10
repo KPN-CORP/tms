@@ -32,6 +32,8 @@ const submit = (): void => {
         :title="tr(t.admin.roles.assignTitle, { name: role.name })"
         :description="t.admin.roles.assignDescription"
         :back-href="urls.index"
+        :back-label="t.admin.roles.head"
+        :current="t.admin.roles.assignUsers"
     />
 
     <form @submit.prevent="submit">

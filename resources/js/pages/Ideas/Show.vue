@@ -1,26 +1,20 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, usePage } from '@inertiajs/vue3';
 import { route } from 'ziggy-js';
-import { UiBadge, UiCard, UiDateTime, UiPageHeader } from '@/components/ui';
+import { UiBadge, UiCard, UiPageHeader } from '@/components/ui';
 import AttachmentList from '@/components/ideas/AttachmentList.vue';
-import ReadOnlyField from '@/components/ui/ReadOnlyField.vue';
-import { tr, useLocale } from '@/composables/useLocale';
+import IdeaContent from '@/components/ideas/detail/IdeaContent.vue';
+import IdeaProgress from '@/components/ideas/detail/IdeaProgress.vue';
+import ReviewTimeline, { type IdeaApproval } from '@/components/ideas/detail/ReviewTimeline.vue';
+import SubmitterCard from '@/components/ideas/detail/SubmitterCard.vue';
+import TargetCard from '@/components/ideas/detail/TargetCard.vue';
+import { useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
 import { ideaTone } from '@/lib/status';
 import type { IdeaAttachment, EmployeeInfo } from '@/components/ideas/types';
 import type { IdeaStatus } from '@/types/models';
 import type { SharedProps } from '@/types/inertia';
-
-interface Approval {
-    id: number;
-    layer: number;
-    decision: string;
-    note: string | null;
-    decided_by: string | null;
-    on_behalf_of: string | null;
-    created_at: string | null;
-}
 
 const props = defineProps<{
     idea: {
@@ -42,16 +36,19 @@ const props = defineProps<{
     };
     submitter: EmployeeInfo & { employee_id: string | null };
     attachments: IdeaAttachment[];
-    approvals: Approval[];
+    approvals: IdeaApproval[];
 }>();
 
 const page = usePage<SharedProps>();
 const { t } = useLocale();
-const { ideaStatus, decision } = useLabels();
+const { ideaStatus } = useLabels();
 
 const tone = computed(() => ideaTone(props.idea.status));
 
-/** Banner per status — menjelaskan apa yang sedang terjadi pada ide ini. */
+/**
+ * Kalimat penjelas status. Dulu banner sendiri di atas isi ide, sehingga status
+ * tertulis dua kali (badge + judul banner). Sekarang tampil di kartu Progress.
+ */
 const message = computed(() => t.value.ideas.messages[props.idea.status] ?? '');
 
 const statusText = computed(() => ideaStatus(props.idea.status, props.idea.status_label));
@@ -65,123 +62,57 @@ const backTo = computed(() =>
         : { label: t.value.ideas.indexTitle, href: route('ideas.index'), external: false },
 );
 
-const ACCENTS: Record<string, string> = {
-    neutral: 'border-l-neutral',
-    info: 'border-l-info',
-    success: 'border-l-success',
-    warning: 'border-l-warning',
-    danger: 'border-l-danger',
-    brand: 'border-l-brand',
-    accent: 'border-l-purple-500',
-};
 </script>
 
 <template>
     <Head :title="idea.idea_name || idea.idea_id" />
 
     <UiPageHeader
-        :title="tr(t.ideas.showTitle, { name: idea.idea_name || t.common.untitled })"
+        :title="idea.idea_name || t.common.untitled"
         :back-href="backTo.href"
         :back-label="backTo.label"
         :back-external="backTo.external"
+        :current="t.common.detail"
     >
-        <template #actions>
-            <UiBadge :tone="tone" size="md" dot>{{ statusText }}</UiBadge>
+        <template #meta>
+            <span class="font-mono text-xs font-semibold text-brand">{{ idea.idea_id }}</span>
+            <UiBadge :tone="tone" dot>{{ statusText }}</UiBadge>
         </template>
     </UiPageHeader>
 
-    <div class="space-y-5">
-        <div
-            class="rounded-card border-l-4 bg-surface px-5 py-4 shadow-card ring-1 ring-line/70"
-            :class="ACCENTS[tone]"
-        >
-            <p class="font-semibold text-ink">{{ statusText }}</p>
-            <p class="mt-0.5 text-sm text-ink-subtle">{{ message }}</p>
+    <!-- Format sama dengan Review Idea. Kiri: yang dibaca -- isi ide dan
+         dokumen. Kanan: konteks -- pengaju, organisasi tujuan, progres,
+         riwayat review. -->
+    <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div class="min-w-0 space-y-5">
+            <IdeaContent :problem="idea.problem" :description="idea.description" :expected-outcome="idea.expected_outcome" />
+
+            <!-- Dokumen pendukung -->
+            <UiCard :title="t.fields.supportingDocuments">
+                <AttachmentList v-if="attachments.length" :attachments="attachments" :idea-id="idea.id" readonly />
+                <p v-else class="text-sm text-ink-subtle">{{ t.common.noDocuments }}</p>
+            </UiCard>
         </div>
 
-        <UiCard :title="t.ideas.submittedBy">
-            <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div
-                    v-for="entry in [
-                        { label: t.fields.employeeId, value: submitter.employee_id },
-                        { label: t.fields.fullName, value: submitter.name },
-                        { label: t.fields.businessUnit, value: submitter.business_unit },
-                        { label: t.fields.department, value: submitter.department },
-                    ]"
-                    :key="entry.label"
-                    class="rounded-control border border-line px-4 py-3"
-                >
-                    <dt class="text-xs uppercase tracking-wide text-ink-subtle">{{ entry.label }}</dt>
-                    <dd class="mt-0.5 font-semibold text-ink">{{ entry.value || '-' }}</dd>
-                </div>
-            </dl>
-        </UiCard>
+        <!-- Panel kanan tidak menempel: isinya lebih tinggi dari layar. -->
+        <aside class="space-y-5">
+            <SubmitterCard
+                :submitter="submitter"
+                :idea-id="idea.idea_id"
+                :created-at="idea.created_at"
+                :modified-at="idea.modified_at"
+            />
 
-        <UiCard :title="t.ideas.ideaDetail">
-            <div class="space-y-5">
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div class="flex items-center gap-4">
-                        <span class="w-32 shrink-0 text-sm font-semibold text-ink-muted">{{ t.fields.ideaId }}</span>
-                        <span class="font-mono text-sm text-brand">{{ idea.idea_id }}</span>
-                    </div>
+            <TargetCard
+                :business-unit="idea.business_unit_name"
+                :unit="idea.department_name"
+                :company="idea.company_name"
+                :location="idea.location_name"
+            />
 
-                    <div class="flex items-center gap-4">
-                        <span class="w-32 shrink-0 text-sm font-semibold text-ink-muted">{{ t.fields.submissionDate }}</span>
-                        <UiDateTime :value="idea.created_at" mode="date" class="text-sm text-ink" />
-                    </div>
-                </div>
+            <IdeaProgress :status="idea.status" :current-layer="idea.current_layer" :message="message" />
 
-                <ReadOnlyField :label="t.ideas.ideaName" :value="idea.idea_name" />
-                <ReadOnlyField :label="t.ideas.problem" :value="idea.problem" multiline />
-                <ReadOnlyField :label="t.ideas.descriptionLabel" :value="idea.description" multiline />
-                <ReadOnlyField :label="t.ideas.expectedOutcome" :value="idea.expected_outcome" multiline />
-
-                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <ReadOnlyField :label="t.ideas.targetedBusinessUnit" :value="idea.business_unit_name" />
-                    <ReadOnlyField :label="t.ideas.targetedUnit" :value="idea.department_name" />
-                    <ReadOnlyField :label="t.ideas.targetedCompany" :value="idea.company_name" />
-                    <ReadOnlyField :label="t.ideas.targetedLocation" :value="idea.location_name" />
-                </div>
-
-                <div>
-                    <p class="mb-1 block text-xs font-medium text-ink-label">{{ t.fields.supportingDocuments }}</p>
-
-                    <AttachmentList
-                        v-if="attachments.length"
-                        :attachments="attachments"
-                        :idea-id="idea.id"
-                        readonly
-                    />
-                    <p v-else class="text-sm text-ink-subtle">{{ t.common.noDocuments }}</p>
-                </div>
-            </div>
-        </UiCard>
-
-        <UiCard v-if="approvals.length" :title="t.ideas.reviewHistory">
-            <ol class="divide-y divide-line">
-                <li v-for="approval in approvals" :key="approval.id" class="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
-                    <UiBadge :tone="approval.decision === 'approve' ? 'success' : 'danger'" class="shrink-0">
-                        {{ tr(t.ideas.layer, { layer: approval.layer }) }} · {{ decision(approval.decision) }}
-                    </UiBadge>
-
-                    <div class="min-w-0 text-sm">
-                        <p class="text-ink">
-                            <span class="font-semibold">{{ approval.decided_by ?? '-' }}</span>
-
-                            <!-- Keputusan lewat konteks Report dicatat atas nama pemegang layer. -->
-                            <template v-if="approval.on_behalf_of">
-                                <span class="text-ink-subtle"> {{ t.ideas.onBehalfOf }} </span>
-                                <span class="font-semibold">{{ approval.on_behalf_of }}</span>
-                                <span class="text-ink-subtle"> ({{ tr(t.ideas.layer, { layer: approval.layer }) }})</span>
-                            </template>
-
-                            <span class="text-ink-subtle"> · <UiDateTime :value="approval.created_at" /></span>
-                        </p>
-
-                        <p v-if="approval.note" class="mt-0.5 whitespace-pre-line text-ink-muted">{{ approval.note }}</p>
-                    </div>
-                </li>
-            </ol>
-        </UiCard>
+            <ReviewTimeline :approvals="approvals" :title="t.ideas.reviewHistory" />
+        </aside>
     </div>
 </template>

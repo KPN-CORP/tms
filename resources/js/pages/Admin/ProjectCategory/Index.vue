@@ -3,6 +3,7 @@ import { reactive, ref, watch } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
     UiBadge,
+    UiActionButton,
     UiButton,
     UiCard,
     UiField,
@@ -219,20 +220,14 @@ const grade = (min: number | null, max: number | null): string =>
 
                     <UiTd align="right">
                         <div class="flex items-center justify-end gap-2">
-                            <UiButton
-                                size="sm"
-                                :variant="category.is_active ? 'success' : 'subtle'"
+                            <UiActionButton
+                                action="toggle"
+                                :tone="category.is_active ? 'success' : 'neutral'"
+                                :label="category.is_active ? t.admin.category.active : t.admin.category.inactive"
                                 @click="toggle(category)"
-                            >
-                                {{ category.is_active ? t.admin.category.active : t.admin.category.inactive }}
-                            </UiButton>
-
-                            <UiButton size="sm" variant="secondary" :href="category.urls.edit">
-                                {{ t.common.edit }}
-                            </UiButton>
-                            <UiButton size="sm" variant="danger" @click="remove(category)">
-                                {{ t.common.delete }}
-                            </UiButton>
+                            />
+                            <UiActionButton action="edit" :href="category.urls.edit" />
+                            <UiActionButton action="delete" @click="remove(category)" />
                         </div>
                     </UiTd>
                 </tr>
@@ -312,9 +307,7 @@ const grade = (min: number | null, max: number | null): string =>
                         </div>
                     </div>
 
-                    <UiButton size="sm" variant="secondary" class="mt-2" @click="roleRows.push({ role: '', total: 1 })">
-                        {{ t.admin.category.addRole }}
-                    </UiButton>
+                    <UiActionButton action="add" tone="neutral" :label="t.admin.category.addRole" class="mt-2" @click="roleRows.push({ role: '', total: 1 })" />
                 </div>
 
                 <div class="flex justify-end gap-3">

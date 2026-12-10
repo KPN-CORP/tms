@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import { UiButton } from '@/components/ui';
+import { UiActionButton } from '@/components/ui';
 import { tr, useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
 
@@ -129,9 +129,7 @@ const ROW = 'flex flex-wrap items-center justify-between gap-3 rounded-control b
                         </div>
                     </div>
 
-                    <UiButton size="sm" class="shrink-0" :href="row.assign_url">
-                        {{ t.admin.coverage.assign }}
-                    </UiButton>
+                    <UiActionButton action="assign" :label="t.admin.coverage.assign" class="shrink-0" :href="row.assign_url" />
                 </div>
             </div>
 
@@ -167,9 +165,7 @@ const ROW = 'flex flex-wrap items-center justify-between gap-3 rounded-control b
                         </div>
                     </div>
 
-                    <UiButton size="sm" variant="secondary" class="shrink-0" :href="row.assign_url">
-                        {{ t.admin.coverage.fixChain }}
-                    </UiButton>
+                    <UiActionButton icon="link" tone="neutral" :label="t.admin.coverage.fixChain" class="shrink-0" :href="row.assign_url" />
                 </div>
             </div>
 
@@ -192,9 +188,7 @@ const ROW = 'flex flex-wrap items-center justify-between gap-3 rounded-control b
                         </div>
                     </div>
 
-                    <UiButton size="sm" class="shrink-0" :href="row.assign_url">
-                        {{ t.admin.coverage.assign }}
-                    </UiButton>
+                    <UiActionButton action="assign" :label="t.admin.coverage.assign" class="shrink-0" :href="row.assign_url" />
                 </div>
             </div>
         </div>

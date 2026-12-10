@@ -213,3 +213,11 @@ export interface ShowUrls {
     reviewRevision: string;
     reviewReject: string;
 }
+
+/**
+ * Disediakan (provide) oleh halaman yang menampilkan section per langkah
+ * (Project Detail bergaya stepper). Di sana tiap langkah hanya memuat satu
+ * section, jadi buka-tutup tidak berguna: section selalu terbuka dan header-nya
+ * bukan tombol.
+ */
+export const SECTION_STATIC = Symbol('projectSectionStatic');

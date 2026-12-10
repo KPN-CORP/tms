@@ -61,55 +61,74 @@ const go = (page: number): void => {
     }
 };
 
-const ITEM = 'inline-flex h-9 min-w-9 items-center justify-center rounded-control px-2.5 text-sm transition-colors';
+/** Daftar kosong (tidak ada data) tetap dihitung satu halaman. */
+const last = computed(() => Math.max(1, props.lastPage));
+
+const ITEM =
+    'inline-flex h-8 min-w-8 items-center justify-center rounded-control border px-2 text-sm font-medium transition-colors';
+const ARROW = cx(
+    ITEM,
+    'border-line bg-surface text-ink-muted shadow-sm hover:border-brand/40 hover:text-brand',
+    'disabled:pointer-events-none disabled:opacity-40',
+);
+
+const ICON = {
+    first: 'M15.79 14.77a.75.75 0 0 1-1.06.02l-4.5-4.25a.75.75 0 0 1 0-1.08l4.5-4.25a.75.75 0 1 1 1.04 1.08L11.832 10l3.938 3.71a.75.75 0 0 1 .02 1.06Zm-6 0a.75.75 0 0 1-1.06.02l-4.5-4.25a.75.75 0 0 1 0-1.08l4.5-4.25a.75.75 0 1 1 1.04 1.08L5.832 10l3.938 3.71a.75.75 0 0 1 .02 1.06Z',
+    previous: 'M12.79 5.23a.75.75 0 0 1 .02 1.06L8.832 10l3.978 3.71a.75.75 0 1 1-1.04 1.08l-4.5-4.25a.75.75 0 0 1 0-1.08l4.5-4.25a.75.75 0 0 1 1.02.02Z',
+    next: 'M7.21 14.77a.75.75 0 0 1-.02-1.06L11.168 10 7.19 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.02-.02Z',
+    last: 'M10.21 14.77a.75.75 0 0 1 .02-1.06L14.168 10 10.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Zm-6 0a.75.75 0 0 1 .02-1.06L8.168 10 4.23 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.06-.02Z',
+};
 </script>
 
 <template>
-    <nav v-if="pages.length" class="flex flex-wrap items-center gap-1" :aria-label="t.pagination.label">
-        <button
-            type="button"
-            :class="cx(ITEM, 'text-ink-muted hover:bg-surface-muted disabled:opacity-40 disabled:hover:bg-transparent')"
-            :disabled="page <= 1"
-            :aria-label="t.pagination.previous"
-            @click="go(page - 1)"
-        >
-            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M12.79 5.23a.75.75 0 0 1 .02 1.06L8.832 10l3.978 3.71a.75.75 0 1 1-1.04 1.08l-4.5-4.25a.75.75 0 0 1 0-1.08l4.5-4.25a.75.75 0 0 1 1.02.02Z" clip-rule="evenodd" />
-            </svg>
+    <!-- Selalu tampil -- juga saat hanya satu halaman (tombol panah nonaktif),
+         supaya kaki tabel tidak berubah bentuk antar daftar. -->
+    <nav class="flex items-center gap-1" :aria-label="t.pagination.label">
+        <button type="button" :class="ARROW" :disabled="page <= 1" :aria-label="t.pagination.first" :title="t.pagination.first" @click="go(1)">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" :d="ICON.first" clip-rule="evenodd" /></svg>
+        </button>
+        <button type="button" :class="ARROW" :disabled="page <= 1" :aria-label="t.pagination.previous" :title="t.pagination.previous" @click="go(page - 1)">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" :d="ICON.previous" clip-rule="evenodd" /></svg>
         </button>
 
-        <template v-for="(item, index) in pages" :key="`${item}-${index}`">
-            <span v-if="item === GAP" :class="cx(ITEM, 'text-ink-subtle')" aria-hidden="true">{{ GAP }}</span>
+        <!-- Layar sempit: cukup "Halaman X dari Y". -->
+        <span class="px-2 text-sm text-ink-subtle sm:hidden">
+            {{ tr(t.pagination.pageOf, { page: Math.min(page, last), last }) }}
+        </span>
 
-            <button
-                v-else
-                type="button"
-                :class="
-                    cx(
-                        ITEM,
-                        item === page
-                            ? 'bg-brand font-semibold text-white'
-                            : 'text-ink-muted hover:bg-surface-muted',
-                    )
-                "
-                :aria-current="item === page ? 'page' : undefined"
-                :aria-label="tr(t.pagination.page, { page: item })"
-                @click="go(item)"
-            >
-                {{ item }}
-            </button>
-        </template>
+        <div class="hidden items-center gap-1 sm:flex">
+            <template v-if="pages.length">
+                <template v-for="(item, index) in pages" :key="`${item}-${index}`">
+                    <span v-if="item === GAP" class="inline-flex h-8 min-w-6 items-center justify-center text-sm text-ink-subtle" aria-hidden="true">{{ GAP }}</span>
 
-        <button
-            type="button"
-            :class="cx(ITEM, 'text-ink-muted hover:bg-surface-muted disabled:opacity-40 disabled:hover:bg-transparent')"
-            :disabled="page >= lastPage"
-            :aria-label="t.pagination.next"
-            @click="go(page + 1)"
-        >
-            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 0 1-.02-1.06L11.168 10 7.19 6.29a.75.75 0 1 1 1.04-1.08l4.5 4.25a.75.75 0 0 1 0 1.08l-4.5 4.25a.75.75 0 0 1-1.02-.02Z" clip-rule="evenodd" />
-            </svg>
+                    <button
+                        v-else
+                        type="button"
+                        :class="
+                            cx(
+                                ITEM,
+                                item === page
+                                    ? 'border-brand bg-brand text-white shadow-sm'
+                                    : 'border-line bg-surface text-ink-muted shadow-sm hover:border-brand/40 hover:text-brand',
+                            )
+                        "
+                        :aria-current="item === page ? 'page' : undefined"
+                        :aria-label="tr(t.pagination.page, { page: item })"
+                        @click="go(item)"
+                    >
+                        {{ item }}
+                    </button>
+                </template>
+            </template>
+
+            <span v-else :class="cx(ITEM, 'border-brand bg-brand text-white shadow-sm')" aria-current="page">1</span>
+        </div>
+
+        <button type="button" :class="ARROW" :disabled="page >= last" :aria-label="t.pagination.next" :title="t.pagination.next" @click="go(page + 1)">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" :d="ICON.next" clip-rule="evenodd" /></svg>
+        </button>
+        <button type="button" :class="ARROW" :disabled="page >= last" :aria-label="t.pagination.last" :title="t.pagination.last" @click="go(last)">
+            <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" :d="ICON.last" clip-rule="evenodd" /></svg>
         </button>
     </nav>
 </template>

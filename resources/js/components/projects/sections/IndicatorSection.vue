@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import {
     UiBadge,
+    UiActionButton,
     UiButton,
     UiField,
     UiInput,
@@ -272,18 +273,9 @@ const submitAdd = (): void => {
                     <UiTd v-if="showActual">{{ row.improvement !== null ? `${row.improvement}%` : '-' }}</UiTd>
 
                     <UiTd v-if="canEditRow" align="right">
-                        <div class="flex items-center justify-end gap-3 text-xs">
-                            <button type="button" class="font-medium text-brand hover:underline" @click="openEdit(row)">
-                                {{ t.common.edit }}
-                            </button>
-                            <button
-                                v-if="canDeleteRow"
-                                type="button"
-                                class="font-medium text-danger hover:underline"
-                                @click="remove(row)"
-                            >
-                                {{ t.common.delete }}
-                            </button>
+                        <div class="flex items-center justify-end gap-2">
+                            <UiActionButton action="edit" @click="openEdit(row)" />
+                            <UiActionButton v-if="canDeleteRow" action="delete" @click="remove(row)" />
                         </div>
                     </UiTd>
                 </tr>
@@ -293,9 +285,7 @@ const submitAdd = (): void => {
 
             <div v-if="canEdit" class="flex items-center justify-between gap-3 border-t border-line p-4">
                 <p class="text-xs text-ink-subtle">{{ t.projects.indicator.footerHint }}</p>
-                <UiButton size="sm" class="shrink-0" @click="openAdd">
-                    {{ t.projects.indicator.addIndicator }}
-                </UiButton>
+                <UiActionButton action="add" :label="t.projects.indicator.addIndicator" class="shrink-0" @click="openAdd" />
             </div>
         </template>
     </CollapsibleSection>
@@ -452,9 +442,7 @@ const submitAdd = (): void => {
             </div>
         </div>
 
-        <UiButton size="sm" variant="secondary" class="mt-3" @click="rows.push(blankRow())">
-            {{ t.projects.indicator.addRow }}
-        </UiButton>
+        <UiActionButton action="add" tone="neutral" :label="t.projects.indicator.addRow" class="mt-3" @click="rows.push(blankRow())" />
 
         <!-- Ringkasan bobot: sisa kuota, dan peringatan bila melewati 100%. -->
         <div

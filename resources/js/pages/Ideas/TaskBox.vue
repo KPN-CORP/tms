@@ -4,7 +4,7 @@ import { Head, router } from '@inertiajs/vue3';
 import { route } from 'ziggy-js';
 import {
     UiBadge,
-    UiButton,
+    UiActionButton,
     UiCard,
     UiListFooter,
     UiPageHeader,
@@ -15,7 +15,7 @@ import {
     UiTooltip,
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
-import TabBar from '@/components/list/TabBar.vue';
+import TabSelect from '@/components/list/TabSelect.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
@@ -78,16 +78,18 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <UiPageHeader :title="t.ideas.taskBoxTitle" :description="t.ideas.taskBoxDescription" />
 
-    <TabBar :tabs="tabs" :active="filters.tab as string" class="mb-4" @select="selectTab" />
-
     <UiCard flush>
         <ListToolbar
             :filters="filters"
             :business-units="buOptions"
-            :active="hasActiveFilters()"
+            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
             :search-placeholder="t.ideas.searchPlaceholder"
             @reset="reset"
-        />
+        >
+            <template #extra>
+                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+            </template>
+        </ListToolbar>
 
         <UiTable
             :loading="loading"
@@ -169,22 +171,17 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
                 </UiTd>
 
                 <UiTd align="right">
-                    <UiButton v-if="idea.can_review" size="sm" :href="idea.urls.review">
-                        {{ t.ideas.review }}
-                    </UiButton>
+                    <UiActionButton v-if="idea.can_review" action="review" :label="t.ideas.review" :href="idea.urls.review" />
 
-                    <UiButton
+                    <UiActionButton
                         v-else-if="idea.can_create_shell"
-                        size="sm"
+                        action="create"
+                        :label="t.ideas.createProject"
                         :href="idea.urls.create_project"
                         :external="idea.create_is_external"
-                    >
-                        {{ t.ideas.createProject }}
-                    </UiButton>
+                    />
 
-                    <UiButton v-else size="sm" variant="secondary" :href="idea.urls.review">
-                        {{ t.common.detail }}
-                    </UiButton>
+                    <UiActionButton v-else action="detail" :href="idea.urls.review" />
                 </UiTd>
             </tr>
         </UiTable>

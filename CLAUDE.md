@@ -80,7 +80,7 @@ Every page a user can reach is Vue. Controllers return `Inertia::render(...)`; n
 | `resources/js/pages/` | One component per Inertia page; the name matches `Inertia::render('Ideas/Index')`. |
 | `resources/js/layouts/` | App shell: `AppLayout`, `partials/AppSidebar`, `AppTopbar`, `NavEntry`. |
 | `resources/js/components/ui/` | The UI kit. Import from the barrel (`@/components/ui`), never by file path. |
-| `resources/js/components/list/` | List-page pieces: `ListToolbar`, `TabBar`, `RowActions`, `MetricNotice`. |
+| `resources/js/components/list/` | List-page pieces: `ListToolbar`, `TabSelect`, `RowActions`, `MetricNotice`. |
 | `resources/js/composables/` | `useListQuery`, `useClientTable`, `useConfirm`, `useToast`, `useTheme`, `useRemoteOptions`. |
 | `resources/js/lib/` | Pure helpers: `format`, `datetime`, `status`, `query`. |
 | `resources/js/types/` | `models.ts` (payload contracts), `inertia.d.ts` (shared props). |
@@ -95,6 +95,8 @@ Every page a user can reach is Vue. Controllers return `Inertia::render(...)`; n
 - **Every table sorts and paginates, by one of two routes.** A list the controller already paginates (My Ideas, Task Box, Manage Project, Project Shell, Review, Report, Activity Log) sorts on the SERVER: add the column to that controller's `sortable` whitelist, then give the `<UiTh>` a matching `sort-key`. A table whose rows arrive whole in the payload (the Admin Setting pages, the recipients preview, the four Project Detail sections) sorts in the CLIENT through `useClientTable`, which returns the page slice plus a `meta` that drops straight into `<UiListFooter>`. Never sort a server-paginated list in the client — it would reorder one page, not the list. Columns whose text comes from the hcis database (person names) cannot be sorted in SQL at all, so they stay plain `<UiTh>`.
 - **Lists use `useListQuery`** — the client half of `Concerns\HasListQuery`. It issues partial reloads (`only: [...]`), debounces search, preserves scroll and replaces history. Controllers send rows through `->through(fn ($model) => [...])` so the paginator meta survives and only UI-facing columns are exposed.
 - **Flash messages are global.** `HandleInertiaRequests` shares `success` / `error` / `status`; `UiToastHost` in the layout renders them. Do not add per-page flash blocks.
+- **Status "tabs" are a dropdown, not a tab strip.** `TabSelect` takes the controller's `tabs` (key + label + count) and sits in `ListToolbar`'s `#extra` slot, labelled with the count ("Draft (3)"). The old `TabBar` is gone.
+- **Row/card actions are `<UiActionButton action="edit|detail|view|delete|download|review|add|create|toggle|assign">`** -- icon + text, with tone and dictionary label picked by `action`. Override with `icon` / `tone` / `label` only for actions outside that list. Page-level primary actions (Create, Save, Submit) stay `UiButton`.
 - **Confirmations are `await confirm({...})`** from `useConfirm`, not `data-confirm` attributes.
 - **Controls wrapped in a `<div>` forward their attributes by hand.** `UiInput` and `UiSelect` render a wrapper (for icons and the chevron), so `inheritAttrs: false` is set and `id` / `autocomplete` / `name` are bound to the real `<input>`/`<select>`; only `class` stays on the wrapper. Without that, a `<label for>` points at a `div`.
 - **A download, or any file served by a controller, is a plain `<a>`** -- never `<Link>`, because those responses are not Inertia responses. `AppLink`'s `external` prop covers that and any URL outside the SPA.

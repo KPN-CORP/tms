@@ -11,7 +11,7 @@ import {
     UiTh,
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
-import TabBar from '@/components/list/TabBar.vue';
+import TabSelect from '@/components/list/TabSelect.vue';
 import MetricNotice from '@/components/list/MetricNotice.vue';
 import RowActions from '@/components/list/RowActions.vue';
 import { useListQuery } from '@/composables/useListQuery';
@@ -99,16 +99,18 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
         :clear-href="page.url"
     />
 
-    <TabBar :tabs="tabs" :active="filters.tab as string" class="mb-4" @select="selectTab" />
-
     <UiCard flush>
         <ListToolbar
             :filters="filters"
             :business-units="buOptions"
-            :active="hasActiveFilters()"
+            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
             :search-placeholder="t.projects.searchPlaceholder"
             @reset="reset"
-        />
+        >
+            <template #extra>
+                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+            </template>
+        </ListToolbar>
 
         <UiTable
             :loading="loading"

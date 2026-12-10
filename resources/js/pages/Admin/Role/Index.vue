@@ -2,6 +2,7 @@
 import { Head, router } from '@inertiajs/vue3';
 import {
     UiBadge,
+    UiActionButton,
     UiButton,
     UiCard,
     UiListFooter,
@@ -74,7 +75,14 @@ const remove = async (role: RoleRow): Promise<void> => {
 
     <UiPageHeader :title="t.admin.roles.head" :description="t.admin.roles.description">
         <template #actions>
-            <UiButton :href="urls.create">{{ t.admin.roles.createRole }}</UiButton>
+            <UiButton :href="urls.create">
+                <template #icon>
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path d="M10 4.25a.75.75 0 0 1 .75.75v4.25H15a.75.75 0 0 1 0 1.5h-4.25V15a.75.75 0 0 1-1.5 0v-4.25H5a.75.75 0 0 1 0-1.5h4.25V5a.75.75 0 0 1 .75-.75Z" />
+                    </svg>
+                </template>
+                {{ t.admin.roles.createRole }}
+            </UiButton>
         </template>
     </UiPageHeader>
 
@@ -126,15 +134,9 @@ const remove = async (role: RoleRow): Promise<void> => {
 
                 <UiTd align="right">
                     <div class="flex items-center justify-end gap-2">
-                        <UiButton size="sm" variant="secondary" :href="role.urls.assign">
-                            {{ t.admin.roles.assignUsers }}
-                        </UiButton>
-                        <UiButton size="sm" variant="secondary" :href="role.urls.edit">
-                            {{ t.common.edit }}
-                        </UiButton>
-                        <UiButton size="sm" variant="danger" @click="remove(role)">
-                            {{ t.common.delete }}
-                        </UiButton>
+                        <UiActionButton action="assign" tone="neutral" :label="t.admin.roles.assignUsers" :href="role.urls.assign" />
+                        <UiActionButton action="edit" :href="role.urls.edit" />
+                        <UiActionButton action="delete" @click="remove(role)" />
                     </div>
                 </UiTd>
             </tr>

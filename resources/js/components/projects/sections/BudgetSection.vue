@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import {
+    UiActionButton,
     UiButton,
     UiField,
     UiFileUpload,
@@ -242,18 +243,9 @@ const submitAdd = (): void => {
                     </UiTd>
 
                     <UiTd v-if="canEditRow" align="right">
-                        <div class="flex items-center justify-end gap-3 text-xs">
-                            <button type="button" class="font-medium text-brand hover:underline" @click="openEdit(row)">
-                                {{ t.common.edit }}
-                            </button>
-                            <button
-                                v-if="canDeleteRow"
-                                type="button"
-                                class="font-medium text-danger hover:underline"
-                                @click="remove(row)"
-                            >
-                                {{ t.common.delete }}
-                            </button>
+                        <div class="flex items-center justify-end gap-2">
+                            <UiActionButton action="edit" @click="openEdit(row)" />
+                            <UiActionButton v-if="canDeleteRow" action="delete" @click="remove(row)" />
                         </div>
                     </UiTd>
                 </tr>
@@ -278,7 +270,7 @@ const submitAdd = (): void => {
             <UiListFooter v-model:per-page="perPage" :meta="meta" @page="setPage" />
 
             <div v-if="canEdit" class="flex justify-end border-t border-line p-4">
-                <UiButton size="sm" @click="openAdd">{{ t.projects.budget.addBudget }}</UiButton>
+                <UiActionButton action="add" :label="t.projects.budget.addBudget" @click="openAdd" />
             </div>
         </template>
     </CollapsibleSection>
@@ -408,9 +400,7 @@ const submitAdd = (): void => {
             </div>
         </div>
 
-        <UiButton size="sm" variant="secondary" class="mt-3" @click="rows.push(blankRow())">
-            {{ t.projects.budget.addRow }}
-        </UiButton>
+        <UiActionButton action="add" tone="neutral" :label="t.projects.budget.addRow" class="mt-3" @click="rows.push(blankRow())" />
 
         <template #footer>
             <UiButton variant="secondary" @click="adding = false">{{ t.common.cancel }}</UiButton>

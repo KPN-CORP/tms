@@ -158,6 +158,8 @@ const submit = (): void => {
                 : t.admin.roles.formCreateHead
         "
         :back-href="urls.index"
+        :back-label="t.admin.roles.head"
+        :current="role ? t.common.edit : t.common.create"
     />
 
     <form class="space-y-5" @submit.prevent="submit">

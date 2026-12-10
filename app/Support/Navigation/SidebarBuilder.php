@@ -66,24 +66,24 @@ class SidebarBuilder
         $definitions = [
             [null, null, [
                 // Dashboard terbuka untuk semua user yang login.
-                $this->item('dashboard', 'Dashboard', 'dashboard', active: ['dashboard']),
+                $this->item('dashboard', 'Dashboard', 'dashboard', icon: 'dashboard', active: ['dashboard']),
             ]],
 
             ['ideas', 'Ideas', [
-                $this->item('myIdeas', 'My Ideas', null, permission: 'idea.create',
+                $this->item('myIdeas', 'My Ideas', null, icon: 'idea', permission: 'idea.create',
                     active: ['ideas.index', 'ideas.create', 'ideas.edit', 'projects.shell', 'projects.shell.progress'],
                     children: [
                         $this->item('ideas', 'Ideas', 'ideas.index', active: ['ideas.index', 'ideas.create', 'ideas.edit']),
                         $this->item('projectShell', 'Project Shell', 'projects.shell', active: ['projects.shell', 'projects.shell.progress']),
                     ]),
-                $this->item('ideaTaskBox', 'Task Box', 'ideas.taskbox',
+                $this->item('ideaTaskBox', 'Task Box', 'ideas.taskbox', icon: 'inbox',
                     show: $ideaCommittee,
                     badge: $ideaTasks,
                     active: ['ideas.taskbox', 'ideas.review.*', 'projects.create']),
             ]],
 
             ['project', 'Project', [
-                $this->item('myProject', 'My Project', null,
+                $this->item('myProject', 'My Project', null, icon: 'project',
                     show: $punyaProject,
                     active: ['projects.index', 'projects.implementation', 'projects.completion', 'projects.show'],
                     children: [
@@ -91,7 +91,7 @@ class SidebarBuilder
                         $this->item('projectImplementation', 'Project Implementation', 'projects.implementation', active: ['projects.implementation'], phase: 'implementation'),
                         $this->item('projectCompletion', 'Project Completion', 'projects.completion', active: ['projects.completion'], phase: 'completion'),
                     ]),
-                $this->item('projectTaskBox', 'Task Box', 'projects.review',
+                $this->item('projectTaskBox', 'Task Box', 'projects.review', icon: 'review',
                     // Committee di layer mana pun, ATAU sedang punya tugas -- yang
                     // terakhir membuka Task Box untuk Sponsor yang bukan committee.
                     show: $projectCommittee || $projectTasks > 0,
@@ -100,12 +100,12 @@ class SidebarBuilder
             ]],
 
             ['adminSetting', 'Admin Setting', [
-                $this->item('committeeAssignment', 'Committee Assignment', 'admin.committee.index', permission: 'committee.assign', active: ['admin.committee.*']),
-                $this->item('projectCategory', 'Project Category', 'admin.project-categories.index', permission: 'project-category.manage', active: ['admin.project-categories.*']),
-                $this->item('roleManagement', 'Role Management', 'admin.roles.index', permission: 'role.manage', active: ['admin.roles.*']),
+                $this->item('committeeAssignment', 'Committee Assignment', 'admin.committee.index', icon: 'committee', permission: 'committee.assign', active: ['admin.committee.*']),
+                $this->item('projectCategory', 'Project Category', 'admin.project-categories.index', icon: 'category', permission: 'project-category.manage', active: ['admin.project-categories.*']),
+                $this->item('roleManagement', 'Role Management', 'admin.roles.index', icon: 'role', permission: 'role.manage', active: ['admin.roles.*']),
                 // User Management sengaja disembunyikan -- lihat CLAUDE.md (User
                 // ada di koneksi kpncorp yang read-only).
-                $this->item('sla', 'SLA', null,
+                $this->item('sla', 'SLA', null, icon: 'sla',
                     show: $user->can('sla.manage') || $user->can('reminder.manage'),
                     active: ['admin.sla.*', 'admin.email-notifications.*'],
                     children: [
@@ -115,11 +115,11 @@ class SidebarBuilder
             ]],
 
             ['report', 'Report', [
-                $this->item('report', 'Report', 'reports.index', permission: 'report.view', active: ['reports.*']),
+                $this->item('report', 'Report', 'reports.index', icon: 'report', permission: 'report.view', active: ['reports.*']),
             ]],
 
             ['guidelines', 'Guidelines', [
-                $this->item('guidelines', 'Guidelines', 'guidelines.index', permission: 'guideline.view', active: ['guidelines.*']),
+                $this->item('guidelines', 'Guidelines', 'guidelines.index', icon: 'guideline', permission: 'guideline.view', active: ['guidelines.*']),
             ]],
         ];
 
@@ -147,12 +147,17 @@ class SidebarBuilder
      * $label tetap dikirim sebagai teks cadangan -- menu baru yang belum punya
      * terjemahan tampil dalam bahasa Inggris, bukan sebagai baris kosong.
      *
+     * $icon adalah nama ikon di resources/js/layouts/partials/NavIcon.vue. Hanya
+     * item level atas yang menampilkannya (sub-menu menjorok sejajar teks parent),
+     * mengikuti kpn-tmp.
+     *
      * $phase === false berarti "item ini tidak ikut aturan fase project".
      */
     private function item(
         string $key,
         string $label,
         ?string $route,
+        ?string $icon = null,
         ?string $permission = null,
         ?bool $show = null,
         int $badge = 0,
@@ -160,7 +165,7 @@ class SidebarBuilder
         array $children = [],
         string|false|null $phase = false,
     ): array {
-        return compact('key', 'label', 'route', 'permission', 'show', 'badge', 'active', 'children', 'phase');
+        return compact('key', 'label', 'route', 'icon', 'permission', 'show', 'badge', 'active', 'children', 'phase');
     }
 
     /** Saring item yang tidak boleh dilihat user, lalu ubah jadi bentuk siap render. */
@@ -183,6 +188,7 @@ class SidebarBuilder
             $resolved[] = [
                 'key' => $item['key'],
                 'label' => $item['label'],
+                'icon' => $item['icon'],
                 'href' => $item['route'] ? route($item['route']) : null,
                 'badge' => $item['badge'],
                 'active' => $this->isActive($item),

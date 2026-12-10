@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { UiActionButton } from '@/components/ui';
 import { router } from '@inertiajs/vue3';
 import { useConfirm } from '@/composables/useConfirm';
 import { tr, useLocale } from '@/composables/useLocale';
@@ -43,19 +44,9 @@ const remove = async (attachment: IdeaAttachment): Promise<void> => {
                 {{ attachment.file_name }}
             </a>
 
-            <div class="flex shrink-0 items-center gap-3 text-xs">
-                <a :href="attachment.urls.view" target="_blank" rel="noopener" class="text-ink-subtle hover:text-ink">
-                    {{ t.common.view }}
-                </a>
-
-                <button
-                    v-if="!readonly"
-                    type="button"
-                    class="font-medium text-danger hover:underline"
-                    @click="remove(attachment)"
-                >
-                    {{ t.common.delete }}
-                </button>
+            <div class="flex shrink-0 items-center gap-2">
+                <UiActionButton action="view" :href="attachment.urls.view" external target="_blank" rel="noopener" />
+                <UiActionButton v-if="!readonly" action="delete" @click="remove(attachment)" />
             </div>
         </li>
     </ul>

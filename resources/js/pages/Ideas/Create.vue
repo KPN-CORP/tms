@@ -23,6 +23,7 @@ const { t } = useLocale();
         :description="t.ideas.createDescription"
         :back-href="route('ideas.index')"
         :back-label="t.ideas.indexTitle"
+        :current="t.ideas.breadcrumbCreate"
     />
 
     <IdeaForm

@@ -28,6 +28,7 @@ const heading = computed(() => tr(t.value.ideas.editHead, { id: props.idea.idea_
         :description="t.ideas.editDescription"
         :back-href="route('ideas.index')"
         :back-label="t.ideas.indexTitle"
+        :current="t.ideas.breadcrumbEdit"
     />
 
     <IdeaForm

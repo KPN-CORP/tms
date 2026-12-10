@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Head, router, useForm } from '@inertiajs/vue3';
 import {
     UiBadge,
+    UiActionButton,
     UiButton,
     UiCard,
     UiDateTime,
@@ -159,39 +160,17 @@ const ACCESS_FIELDS = computed<Array<{ key: keyof Access; group: string; label: 
                         </div>
 
                         <div class="mt-3 flex flex-wrap items-center gap-2">
-                            <UiButton
-                                v-if="guideline.can_view"
-                                size="sm"
-                                variant="secondary"
-                                :href="guideline.urls.view"
-                                external
-                            >
-                                {{ t.common.view }}
-                            </UiButton>
-
-                            <UiButton
-                                v-if="guideline.can_download"
-                                size="sm"
-                                variant="secondary"
-                                :href="guideline.urls.download"
-                                external
-                            >
-                                {{ t.common.download }}
-                            </UiButton>
+                            <UiActionButton v-if="guideline.can_view" action="view" :href="guideline.urls.view" external />
+                            <UiActionButton v-if="guideline.can_download" action="download" :href="guideline.urls.download" external />
 
                             <template v-if="canManage">
-                                <UiButton
-                                    size="sm"
-                                    variant="subtle"
+                                <UiActionButton
+                                    action="toggle"
+                                    :label="guideline.is_active ? t.guidelines.deactivate : t.guidelines.activate"
                                     :loading="busy === guideline.id"
                                     @click="toggle(guideline)"
-                                >
-                                    {{ guideline.is_active ? t.guidelines.deactivate : t.guidelines.activate }}
-                                </UiButton>
-
-                                <UiButton size="sm" variant="danger" @click="remove(guideline)">
-                                    {{ t.common.delete }}
-                                </UiButton>
+                                />
+                                <UiActionButton action="delete" @click="remove(guideline)" />
                             </template>
                         </div>
 

@@ -71,7 +71,13 @@ const subtitle = computed(() =>
 <template>
     <Head :title="t.projects.createHead" />
 
-    <UiPageHeader :title="t.projects.createHead" :description="subtitle" :back-href="backUrl" />
+    <UiPageHeader
+        :title="t.projects.createHead"
+        :description="subtitle"
+        :back-href="backUrl"
+        :back-label="t.ideas.taskBoxTitle"
+        :current="t.common.create"
+    />
 
     <div class="space-y-5">
         <div

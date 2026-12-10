@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import {
     UiBadge,
+    UiActionButton,
     UiButton,
     UiCard,
     UiListFooter,
@@ -12,7 +13,7 @@ import {
     UiTh,
     UiTooltip,
 } from '@/components/ui';
-import TabBar from '@/components/list/TabBar.vue';
+import TabSelect from '@/components/list/TabSelect.vue';
 import CoverageWarnings, { type Coverage } from '@/components/admin/CoverageWarnings.vue';
 import { useClientTable } from '@/composables/useClientTable';
 import { useConfirm } from '@/composables/useConfirm';
@@ -141,7 +142,14 @@ const remove = async (set: CommitteeSet): Promise<void> => {
 
     <UiPageHeader :title="t.admin.committee.head" :description="t.admin.committee.description">
         <template #actions>
-            <UiButton :href="urls.create">{{ t.admin.committee.addCommittee }}</UiButton>
+            <UiButton :href="urls.create">
+                <template #icon>
+                    <svg class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path d="M10 4.25a.75.75 0 0 1 .75.75v4.25H15a.75.75 0 0 1 0 1.5h-4.25V15a.75.75 0 0 1-1.5 0v-4.25H5a.75.75 0 0 1 0-1.5h4.25V5a.75.75 0 0 1 .75-.75Z" />
+                    </svg>
+                </template>
+                {{ t.admin.committee.addCommittee }}
+            </UiButton>
         </template>
     </UiPageHeader>
 
@@ -156,7 +164,16 @@ const remove = async (set: CommitteeSet): Promise<void> => {
                 </span>
             </header>
 
-            <TabBar :tabs="tabs" :active="tab" @select="tab = $event" />
+            <div class="border-b border-line px-4 py-4">
+                <TabSelect
+                    id="committee-type"
+                    :tabs="tabs"
+                    :active="tab"
+                    :label="t.admin.sla.approvalType"
+                    wide
+                    @select="tab = $event"
+                />
+            </div>
 
             <div v-if="currentType">
                 <UiTable
@@ -242,12 +259,8 @@ const remove = async (set: CommitteeSet): Promise<void> => {
 
                         <UiTd align="right">
                             <div class="flex items-center justify-end gap-2">
-                                <UiButton size="sm" variant="secondary" :href="set.edit_url">
-                                    {{ t.common.edit }}
-                                </UiButton>
-                                <UiButton size="sm" variant="danger" @click="remove(set)">
-                                    {{ t.common.delete }}
-                                </UiButton>
+                                <UiActionButton action="edit" :href="set.edit_url" />
+                                <UiActionButton action="delete" @click="remove(set)" />
                             </div>
                         </UiTd>
                     </tr>

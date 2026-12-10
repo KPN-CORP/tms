@@ -4,7 +4,7 @@ import { Head, router } from '@inertiajs/vue3';
 import { route } from 'ziggy-js';
 import {
     UiBadge,
-    UiButton,
+    UiActionButton,
     UiCard,
     UiListFooter,
     UiPageHeader,
@@ -13,7 +13,7 @@ import {
     UiTh,
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
-import TabBar from '@/components/list/TabBar.vue';
+import TabSelect from '@/components/list/TabSelect.vue';
 import RowActions from '@/components/list/RowActions.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useConfirm } from '@/composables/useConfirm';
@@ -112,16 +112,18 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <UiPageHeader :title="t.projects.shellTitle" :description="t.projects.shellDescription" />
 
-    <TabBar :tabs="tabs" :active="filters.tab as string" class="mb-4" @select="selectTab" />
-
     <UiCard flush>
         <ListToolbar
             :filters="filters"
             :business-units="buOptions"
-            :active="hasActiveFilters()"
+            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
             :search-placeholder="t.projects.shellSearch"
             @reset="reset"
-        />
+        >
+            <template #extra>
+                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+            </template>
+        </ListToolbar>
 
         <UiTable
             :loading="loading"
@@ -182,31 +184,20 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
                 <UiTd align="right">
                     <div class="flex items-center justify-end gap-2">
                         <template v-if="row.shell_status === 'not_assigned'">
-                            <UiButton v-if="row.can_create_shell" size="sm" :href="row.urls.create" :external="row.external.create">
-                                {{ t.projects.createProject }}
-                            </UiButton>
-                            <UiButton v-else size="sm" @click="explainDenied('create')">
-                                {{ t.projects.createProject }}
-                            </UiButton>
+                            <UiActionButton
+                                v-if="row.can_create_shell"
+                                action="create"
+                                :label="t.projects.createProject"
+                                :href="row.urls.create"
+                                :external="row.external.create"
+                            />
+                            <UiActionButton v-else action="create" :label="t.projects.createProject" @click="explainDenied('create')" />
                         </template>
 
                         <template v-else-if="row.shell_status === 'draft'">
-                            <UiButton
-                                v-if="row.can_create_shell"
-                                size="sm"
-                                variant="secondary"
-                                :href="row.urls.create"
-                                :external="row.external.create"
-                            >
-                                {{ t.common.edit }}
-                            </UiButton>
-                            <UiButton v-else size="sm" variant="secondary" @click="explainDenied('continue')">
-                                {{ t.common.edit }}
-                            </UiButton>
-
-                            <UiButton size="sm" variant="ghost" class="text-danger" @click="deleteDraft(row)">
-                                {{ t.common.delete }}
-                            </UiButton>
+                            <UiActionButton v-if="row.can_create_shell" action="edit" :href="row.urls.create" :external="row.external.create" />
+                            <UiActionButton v-else action="edit" @click="explainDenied('continue')" />
+                            <UiActionButton action="delete" @click="deleteDraft(row)" />
                         </template>
 
                         <RowActions v-else-if="row.urls.progress" :view-href="row.urls.progress" :external="row.external.progress" />

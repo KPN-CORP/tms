@@ -4,7 +4,7 @@ import { Head } from '@inertiajs/vue3';
 import { route } from 'ziggy-js';
 import {
     UiBadge,
-    UiButton,
+    UiActionButton,
     UiCard,
     UiListFooter,
     UiPageHeader,
@@ -137,9 +137,7 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
                 </UiTd>
 
                 <UiTd align="right">
-                    <UiButton size="sm" :href="project.urls.review" :external="project.external">
-                        {{ t.projects.review }}
-                    </UiButton>
+                    <UiActionButton action="review" :label="t.projects.review" :href="project.urls.review" :external="project.external" />
                 </UiTd>
             </tr>
         </UiTable>

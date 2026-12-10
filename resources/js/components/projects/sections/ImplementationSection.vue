@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import {
+    UiActionButton,
     UiButton,
     UiField,
     UiFileUpload,
@@ -317,18 +318,9 @@ const columnCount = computed(() => 6 + (props.showActual ? 1 : 0) + (props.canEd
                     </UiTd>
 
                     <UiTd v-if="canEditRow" align="right">
-                        <div class="flex items-center justify-end gap-3 text-xs">
-                            <button type="button" class="font-medium text-brand hover:underline" @click="openEdit(plan)">
-                                {{ t.common.edit }}
-                            </button>
-                            <button
-                                v-if="canDeleteRow"
-                                type="button"
-                                class="font-medium text-danger hover:underline"
-                                @click="remove(plan)"
-                            >
-                                {{ t.common.delete }}
-                            </button>
+                        <div class="flex items-center justify-end gap-2">
+                            <UiActionButton action="edit" @click="openEdit(plan)" />
+                            <UiActionButton v-if="canDeleteRow" action="delete" @click="remove(plan)" />
                         </div>
                     </UiTd>
                 </tr>
@@ -337,7 +329,7 @@ const columnCount = computed(() => 6 + (props.showActual ? 1 : 0) + (props.canEd
             <UiListFooter v-model:per-page="perPage" :meta="meta" @page="setPage" />
 
             <div v-if="canEdit" class="flex justify-end border-t border-line p-4">
-                <UiButton size="sm" @click="openAdd">{{ t.projects.implementation.addActivity }}</UiButton>
+                <UiActionButton action="add" :label="t.projects.implementation.addActivity" @click="openAdd" />
             </div>
         </template>
     </CollapsibleSection>
@@ -514,9 +506,7 @@ const columnCount = computed(() => 6 + (props.showActual ? 1 : 0) + (props.canEd
             </div>
         </div>
 
-        <UiButton size="sm" variant="secondary" class="mt-3" @click="rows.push(blankRow())">
-            {{ t.projects.team.addRow }}
-        </UiButton>
+        <UiActionButton action="add" tone="neutral" :label="t.projects.team.addRow" class="mt-3" @click="rows.push(blankRow())" />
 
         <template #footer>
             <UiButton variant="secondary" @click="adding = false">{{ t.common.cancel }}</UiButton>

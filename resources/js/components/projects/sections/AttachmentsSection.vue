@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
-import { UiButton, UiFileUpload } from '@/components/ui';
+import { UiActionButton, UiButton, UiFileUpload } from '@/components/ui';
 import CollapsibleSection from '../CollapsibleSection.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { tr, useLocale } from '@/composables/useLocale';
@@ -70,18 +70,9 @@ const attachmentError = ref<string>();
                     </a>
 
                     <span class="ml-3 flex shrink-0 items-center gap-3">
-                        <a :href="attachment.download_url" class="text-xs text-brand hover:underline">
-                            {{ t.common.download }}
-                        </a>
+                        <UiActionButton action="download" :href="attachment.download_url" external />
                         <span class="text-xs text-ink-subtle">{{ sizeLabel(attachment.file_size) }}</span>
-                        <button
-                            v-if="attachment.destroy_url"
-                            type="button"
-                            class="text-xs font-medium text-danger hover:underline"
-                            @click="remove(attachment)"
-                        >
-                            {{ t.common.delete }}
-                        </button>
+                        <UiActionButton v-if="attachment.destroy_url" action="delete" @click="remove(attachment)" />
                     </span>
                 </div>
             </div>
