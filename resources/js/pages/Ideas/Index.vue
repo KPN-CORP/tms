@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
 import TabSelect from '@/components/list/TabSelect.vue';
+import StatusCards from '@/components/list/StatusCards.vue';
 import MetricNotice from '@/components/list/MetricNotice.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useConfirm } from '@/composables/useConfirm';
@@ -63,6 +64,9 @@ const { ideaStatus } = useLabels();
 
 const activeTab = computed(() => (filters.tab as string | undefined) || 'all');
 
+/** Kartu hitungan: semua tab kecuali "all", nadanya sama dengan badge status. */
+const statusCards = computed(() => props.tabs.filter((tab) => tab.key !== 'all'));
+
 const selectTab = (key: string): void => {
     filters.tab = key;
     filters.page = undefined;
@@ -109,19 +113,22 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <MetricNotice v-if="metric && metricLabel" :label="metricLabel" :clear-href="route('ideas.index')" />
 
-    <UiCard flush>
-        <ListToolbar
-            :filters="filters"
-            :business-units="buOptions"
-            :active="hasActiveFilters() || activeTab !== 'all'"
-            :search-placeholder="t.ideas.searchPlaceholder"
-            @reset="reset"
-        >
-            <template #extra>
-                <TabSelect :tabs="tabs" :active="activeTab" @select="selectTab" />
-            </template>
-        </ListToolbar>
+    <!-- Kartu hitungan per status, berdiri sendiri di atas kartu filter. -->
+    <StatusCards class="mb-4" :items="statusCards" :active="activeTab" :tone-of="ideaTone" @select="selectTab" />
 
+    <ListToolbar
+        :filters="filters"
+        :business-units="buOptions"
+        :active="hasActiveFilters() || activeTab !== 'all'"
+        :search-placeholder="t.ideas.searchPlaceholder"
+        @reset="reset"
+    >
+        <template #extra>
+            <TabSelect :tabs="tabs" :active="activeTab" @select="selectTab" />
+        </template>
+    </ListToolbar>
+
+    <UiCard flush>
         <UiTable
             :loading="loading"
             :empty="ideas.data.length === 0"

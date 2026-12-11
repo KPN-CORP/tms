@@ -69,15 +69,15 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <UiPageHeader :title="t.projects.reviewTitle" :description="t.projects.reviewDescription" />
 
-    <UiCard flush>
-        <ListToolbar
-            :filters="filters"
-            :business-units="buOptions"
-            :active="hasActiveFilters()"
-            :search-placeholder="t.projects.searchPlaceholder"
-            @reset="reset"
-        />
+    <ListToolbar
+        :filters="filters"
+        :business-units="buOptions"
+        :active="hasActiveFilters()"
+        :search-placeholder="t.projects.searchPlaceholder"
+        @reset="reset"
+    />
 
+    <UiCard flush>
         <UiTable
             :loading="loading"
             :empty="projects.data.length === 0"

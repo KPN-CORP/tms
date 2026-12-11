@@ -90,6 +90,8 @@ export default {
         status: 'Status',
         allStatuses: 'All statuses',
         reset: 'Reset',
+        filtersApplied: '{count} filter(s) applied',
+        clearFilters: 'Clear filters',
         rowsPerPage: 'Rows per page',
         perPage: '{count} / page',
         noResults: 'No results',

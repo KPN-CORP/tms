@@ -14,6 +14,7 @@ import {
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
 import TabSelect from '@/components/list/TabSelect.vue';
+import StatusCards from '@/components/list/StatusCards.vue';
 import RowActions from '@/components/list/RowActions.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useConfirm } from '@/composables/useConfirm';
@@ -105,6 +106,9 @@ const deleteDraft = async (row: ShellRow): Promise<void> => {
 };
 
 const buOptions = computed(() => props.businessUnits.map((name) => ({ value: name, label: name })));
+
+/** Kartu hitungan: semua tab kecuali "all". */
+const statusCards = computed(() => props.tabs.filter((tab) => tab.key !== 'all'));
 </script>
 
 <template>
@@ -112,19 +116,22 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <UiPageHeader :title="t.projects.shellTitle" :description="t.projects.shellDescription" />
 
-    <UiCard flush>
-        <ListToolbar
-            :filters="filters"
-            :business-units="buOptions"
-            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
-            :search-placeholder="t.projects.shellSearch"
-            @reset="reset"
-        >
-            <template #extra>
-                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
-            </template>
-        </ListToolbar>
+    <!-- Kartu hitungan per status, berdiri sendiri di atas kartu filter. -->
+    <StatusCards class="mb-4" :items="statusCards" :active="(filters.tab as string) || 'all'" :tone-of="shellTone" @select="selectTab" />
 
+    <ListToolbar
+        :filters="filters"
+        :business-units="buOptions"
+        :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
+        :search-placeholder="t.projects.shellSearch"
+        @reset="reset"
+    >
+        <template #extra>
+            <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+        </template>
+    </ListToolbar>
+
+    <UiCard flush>
         <UiTable
             :loading="loading"
             :empty="rows.data.length === 0"

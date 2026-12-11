@@ -18,10 +18,12 @@ import {
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
 import TabSelect from '@/components/list/TabSelect.vue';
+import StatusCards from '@/components/list/StatusCards.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { tr, useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
 import { ideaTone, projectTone } from '@/lib/status';
+import type { Tone } from '@/lib/status';
 import { number, truncate } from '@/lib/format';
 import type { ListQuery, Paginated, SelectOption } from '@/types/models';
 
@@ -119,6 +121,12 @@ const heading = computed(() => {
 
     return reportType(props.type, props.types.find((entry) => entry.value === props.type)?.label);
 });
+
+/** Kartu hitungan: semua tab kecuali "all". */
+const statusCards = computed(() => props.tabs.filter((tab) => tab.key !== 'all'));
+
+/** Nada kartu: kunci tab Report adalah kode status idea / project. */
+const cardTone = (key: string): Tone => (props.isIdea ? ideaTone(key) : projectTone(key));
 </script>
 
 <template>
@@ -174,19 +182,22 @@ const heading = computed(() => {
         </div>
     </UiCard>
 
-    <UiCard flush>
-        <ListToolbar
-            :filters="filters"
-            :business-units="buOptions"
-            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
-            :search-placeholder="isIdea ? t.reports.searchIdea : t.reports.searchProject"
-            @reset="reset"
-        >
-            <template #extra>
-                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
-            </template>
-        </ListToolbar>
+    <!-- Kartu hitungan per status, berdiri sendiri di atas kartu filter. -->
+    <StatusCards class="mb-4" :items="statusCards" :active="(filters.tab as string) || 'all'" :tone-of="cardTone" @select="selectTab" />
 
+    <ListToolbar
+        :filters="filters"
+        :business-units="buOptions"
+        :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
+        :search-placeholder="isIdea ? t.reports.searchIdea : t.reports.searchProject"
+        @reset="reset"
+    >
+        <template #extra>
+            <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+        </template>
+    </ListToolbar>
+
+    <UiCard flush>
         <UiTable
             :loading="loading"
             :empty="rows.data.length === 0"

@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
 import TabSelect from '@/components/list/TabSelect.vue';
+import StatusCards from '@/components/list/StatusCards.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
@@ -71,6 +72,9 @@ const selectTab = (key: string): void => {
 };
 
 const buOptions = computed(() => props.businessUnits.map((name) => ({ value: name, label: name })));
+
+/** Kartu hitungan: semua tab kecuali "all". */
+const statusCards = computed(() => props.tabs.filter((tab) => tab.key !== 'all'));
 </script>
 
 <template>
@@ -78,19 +82,22 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
 
     <UiPageHeader :title="t.ideas.taskBoxTitle" :description="t.ideas.taskBoxDescription" />
 
-    <UiCard flush>
-        <ListToolbar
-            :filters="filters"
-            :business-units="buOptions"
-            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
-            :search-placeholder="t.ideas.searchPlaceholder"
-            @reset="reset"
-        >
-            <template #extra>
-                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
-            </template>
-        </ListToolbar>
+    <!-- Kartu hitungan per status, berdiri sendiri di atas kartu filter. -->
+    <StatusCards class="mb-4" :items="statusCards" :active="(filters.tab as string) || 'all'" :tone-of="ideaTone" @select="selectTab" />
 
+    <ListToolbar
+        :filters="filters"
+        :business-units="buOptions"
+        :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
+        :search-placeholder="t.ideas.searchPlaceholder"
+        @reset="reset"
+    >
+        <template #extra>
+            <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+        </template>
+    </ListToolbar>
+
+    <UiCard flush>
         <UiTable
             :loading="loading"
             :empty="ideas.data.length === 0"

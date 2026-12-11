@@ -48,7 +48,7 @@ const onChange = (key: string | number | null | undefined): void => {
 </script>
 
 <template>
-    <div :class="wide ? 'w-full sm:w-72' : 'w-full sm:w-52'">
+    <div :class="wide ? 'w-full sm:w-72' : 'w-full sm:w-52 lg:w-auto'">
         <label :for="id" class="mb-1 block text-xs font-medium text-ink-label">{{ label ?? t.list.status }}</label>
         <UiSelect :id="id" :model-value="value" :options="options" :search-threshold="10" @update:model-value="onChange" />
     </div>

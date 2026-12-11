@@ -80,6 +80,8 @@ const id: LocaleMessages = {
         status: 'Status',
         allStatuses: 'Semua status',
         reset: 'Atur ulang',
+        filtersApplied: '{count} filter aktif',
+        clearFilters: 'Hapus filter',
         rowsPerPage: 'Baris per halaman',
         perPage: '{count} / halaman',
         noResults: 'Tidak ada data',

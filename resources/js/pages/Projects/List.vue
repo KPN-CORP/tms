@@ -12,12 +12,14 @@ import {
 } from '@/components/ui';
 import ListToolbar from '@/components/list/ListToolbar.vue';
 import TabSelect from '@/components/list/TabSelect.vue';
+import StatusCards from '@/components/list/StatusCards.vue';
 import MetricNotice from '@/components/list/MetricNotice.vue';
 import RowActions from '@/components/list/RowActions.vue';
 import { useListQuery } from '@/composables/useListQuery';
 import { useLocale } from '@/composables/useLocale';
 import { useLabels } from '@/lib/labels';
 import { projectTone } from '@/lib/status';
+import type { Tone } from '@/lib/status';
 import { truncate } from '@/lib/format';
 import type { ListQuery, Paginated, ProjectStatus } from '@/types/models';
 
@@ -86,6 +88,27 @@ const selectTab = (key: string): void => {
 };
 
 const buOptions = computed(() => props.businessUnits.map((name) => ({ value: name, label: name })));
+
+/** Kartu hitungan: semua tab kecuali "all". */
+const statusCards = computed(() => props.tabs.filter((tab) => tab.key !== 'all'));
+
+/**
+ * Kunci tab Project tidak sama dengan kode status (`review`, `revision`), dan
+ * `review` berarti Completion Review di fase completion.
+ */
+const TAB_TONES: Record<string, Tone> = {
+    draft: 'neutral',
+    submitted: 'info',
+    review: 'warning',
+    revision: 'warning',
+    approved: 'success',
+    rejected: 'danger',
+    ongoing: 'info',
+    delayed: 'warning',
+    completed: 'success',
+};
+const cardTone = (key: string): Tone =>
+    key === 'review' && props.page.key === 'completion' ? 'accent' : (TAB_TONES[key] ?? 'neutral');
 </script>
 
 <template>
@@ -99,19 +122,22 @@ const buOptions = computed(() => props.businessUnits.map((name) => ({ value: nam
         :clear-href="page.url"
     />
 
-    <UiCard flush>
-        <ListToolbar
-            :filters="filters"
-            :business-units="buOptions"
-            :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
-            :search-placeholder="t.projects.searchPlaceholder"
-            @reset="reset"
-        >
-            <template #extra>
-                <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
-            </template>
-        </ListToolbar>
+    <!-- Kartu hitungan per status, berdiri sendiri di atas kartu filter. -->
+    <StatusCards class="mb-4" :items="statusCards" :active="(filters.tab as string) || 'all'" :tone-of="cardTone" @select="selectTab" />
 
+    <ListToolbar
+        :filters="filters"
+        :business-units="buOptions"
+        :active="hasActiveFilters() || (!!filters.tab && filters.tab !== 'all')"
+        :search-placeholder="t.projects.searchPlaceholder"
+        @reset="reset"
+    >
+        <template #extra>
+            <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+        </template>
+    </ListToolbar>
+
+    <UiCard flush>
         <UiTable
             :loading="loading"
             :empty="projects.data.length === 0"
