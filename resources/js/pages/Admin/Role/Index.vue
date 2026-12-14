@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { reactive } from 'vue';
 import { Head, router } from '@inertiajs/vue3';
 import {
     UiBadge,
@@ -14,14 +15,13 @@ import {
 import { useClientTable } from '@/composables/useClientTable';
 import { useConfirm } from '@/composables/useConfirm';
 import { tr, useLocale } from '@/composables/useLocale';
-import { useLabels } from '@/lib/labels';
 
 interface RoleRow {
     id: number;
     name: string;
     permission_count: number;
-    permission_labels: Array<{ name: string; label: string }>;
-    restrict: { business_units: number; companies: number; locations: number; employees: number };
+    /** Nama per dimensi; daftar kosong berarti "semua" (RoleScopeService). */
+    restrict: { business_units: string[]; companies: string[]; locations: string[]; employees: number };
     users_count: number;
     urls: { edit: string; assign: string; destroy: string };
 }
@@ -30,9 +30,7 @@ const props = defineProps<{ roles: RoleRow[]; urls: { create: string } }>();
 
 const { confirm } = useConfirm();
 const { t } = useLocale();
-const { permission } = useLabels();
 
-/** Restrict diurutkan dari total pembatasannya — makin kecil makin terbuka. */
 const {
     rows: pageRoles,
     sort,
@@ -46,15 +44,41 @@ const {
     columns: {
         name: (role) => role.name,
         permissions: (role) => role.permission_count,
-        restrict: (role) =>
-            role.restrict.business_units +
-            role.restrict.companies +
-            role.restrict.locations +
-            role.restrict.employees,
+        // Dimensi diurutkan dari jumlah pembatasnya -- makin kecil makin terbuka.
+        business_units: (role) => role.restrict.business_units.length,
+        companies: (role) => role.restrict.companies.length,
+        locations: (role) => role.restrict.locations.length,
+        employees: (role) => role.restrict.employees,
         users: (role) => role.users_count,
     },
     defaultSort: 'name',
 });
+
+type Dimension = 'business_units' | 'companies' | 'locations';
+
+const DIMENSIONS: Dimension[] = ['business_units', 'companies', 'locations'];
+
+/** Tampilkan 3 nama dulu; sisanya lewat "+N more" per sel. */
+const PREVIEW = 3;
+const expanded = reactive(new Set<string>());
+
+const cellKey = (role: RoleRow, dimension: Dimension): string => `${role.id}:${dimension}`;
+
+const visibleNames = (role: RoleRow, dimension: Dimension): string[] => {
+    const names = role.restrict[dimension];
+
+    return expanded.has(cellKey(role, dimension)) ? names : names.slice(0, PREVIEW);
+};
+
+const toggleNames = (role: RoleRow, dimension: Dimension): void => {
+    const key = cellKey(role, dimension);
+
+    if (expanded.has(key)) {
+        expanded.delete(key);
+    } else {
+        expanded.add(key);
+    }
+};
 
 const remove = async (role: RoleRow): Promise<void> => {
     const ok = await confirm({
@@ -99,8 +123,11 @@ const remove = async (role: RoleRow): Promise<void> => {
                 <UiTh sort-key="permissions" :sort="sort" :dir="dir" @sort="sortBy">
                     {{ t.admin.roles.permissions }}
                 </UiTh>
-                <UiTh sort-key="restrict" :sort="sort" :dir="dir" @sort="sortBy">
-                    {{ t.admin.roles.restrict }}
+                <UiTh v-for="dimension in DIMENSIONS" :key="dimension" :sort-key="dimension" :sort="sort" :dir="dir" @sort="sortBy">
+                    {{ t.admin.roles.columns[dimension] }}
+                </UiTh>
+                <UiTh sort-key="employees" :sort="sort" :dir="dir" @sort="sortBy">
+                    {{ t.admin.roles.columns.employees }}
                 </UiTh>
                 <UiTh sort-key="users" :sort="sort" :dir="dir" @sort="sortBy">
                     {{ t.admin.roles.users }}
@@ -109,25 +136,42 @@ const remove = async (role: RoleRow): Promise<void> => {
             </template>
 
             <tr v-for="role in pageRoles" :key="role.id" class="align-top transition-colors hover:bg-surface-muted">
-                <UiTd strong>{{ role.name }}</UiTd>
+                <UiTd strong nowrap>{{ role.name }}</UiTd>
 
-                <UiTd>
-                    <span class="flex flex-wrap items-center gap-1">
-                        <UiBadge v-for="entry in role.permission_labels" :key="entry.name" tone="neutral">
-                            {{ permission(entry.name, entry.label) }}
-                        </UiBadge>
-                        <span v-if="role.permission_count > role.permission_labels.length" class="text-xs text-ink-subtle">
-                            +{{ role.permission_count - role.permission_labels.length }}
-                        </span>
-                        <span v-if="!role.permission_count" class="text-ink-subtle">—</span>
+                <!-- Cukup jumlahnya; rinciannya ada di halaman Edit. -->
+                <UiTd nowrap>
+                    <span v-if="role.permission_count" class="inline-flex items-baseline gap-1">
+                        <span class="font-semibold text-ink">{{ role.permission_count }}</span>
+                        <span class="text-xs text-ink-subtle">{{ t.admin.roles.permissionUnit }}</span>
                     </span>
+                    <span v-else class="text-ink-subtle">—</span>
                 </UiTd>
 
                 <!-- Dimensi kosong berarti "semua" untuk role ini, dan satu role
                      tanpa batas membuka seluruh dimensi itu (RoleScopeService). -->
+                <UiTd v-for="dimension in DIMENSIONS" :key="dimension">
+                    <span v-if="!role.restrict[dimension].length" class="text-xs text-ink-subtle">{{ t.admin.roles.all }}</span>
+                    <div v-else class="flex max-w-[16rem] flex-wrap items-center gap-1">
+                        <UiBadge v-for="name in visibleNames(role, dimension)" :key="name" tone="neutral">{{ name }}</UiBadge>
+                        <button
+                            v-if="role.restrict[dimension].length > PREVIEW"
+                            type="button"
+                            class="rounded px-1 text-xs font-semibold text-brand hover:underline"
+                            :aria-expanded="expanded.has(cellKey(role, dimension))"
+                            @click="toggleNames(role, dimension)"
+                        >
+                            {{
+                                expanded.has(cellKey(role, dimension))
+                                    ? t.admin.roles.showLess
+                                    : tr(t.admin.roles.moreCount, { count: role.restrict[dimension].length - PREVIEW })
+                            }}
+                        </button>
+                    </div>
+                </UiTd>
+
                 <UiTd nowrap>
-                    {{ role.restrict.business_units }} / {{ role.restrict.companies }} /
-                    {{ role.restrict.locations }} / {{ role.restrict.employees }}
+                    <span v-if="role.restrict.employees" class="font-medium text-ink">{{ role.restrict.employees }}</span>
+                    <span v-else class="text-xs text-ink-subtle">{{ t.admin.roles.all }}</span>
                 </UiTd>
 
                 <UiTd>{{ role.users_count }}</UiTd>

@@ -31,8 +31,17 @@ class RoleController extends Controller
             // Sembunyikan role Employee dari daftar — wajib & otomatis untuk SEMUA user
             // (via SSO), jadi tak perlu dikelola di sini. Super Admin & role lain tetap tampil.
             ->where('name', '!=', 'Employee')
-            ->with('permissions')
-            ->withCount(['businessUnits', 'companies', 'locations'])
+            // Nama BU/Company/Location ditampilkan di tabel (bukan sekadar angka);
+            // tabel lokal kecil, jadi cukup eager-load nama saja.
+            ->with([
+                'permissions',
+                'businessUnits' => fn ($q) => $q->select('business_units.id', 'business_units.name')->orderBy('business_units.name'),
+                'companies' => fn ($q) => $q->select('companies.id', 'companies.name')->orderBy('companies.name'),
+                'locations' => fn ($q) => $q->select('locations.id', 'locations.name')->orderBy('locations.name'),
+            ])
+            // `roles.*` WAJIB disebut: tanpa withCount(), selectRaw() di bawah
+            // menjadi satu-satunya kolom terpilih dan id/nama role hilang.
+            ->select('roles.*')
             ->selectRaw('(select count(*) from role_employees where role_employees.role_id = roles.id) as employees_count')
             ->selectRaw(
                 '(select count(*) from model_has_roles where model_has_roles.role_id = roles.id and model_has_roles.model_type = ?) as users_count',
@@ -46,16 +55,12 @@ class RoleController extends Controller
                 'id' => $role->id,
                 'name' => $role->name,
                 'permission_count' => $role->permissions->count(),
-                // Nama + label: halaman menerjemahkan dari namanya, label jadi
-                // cadangan (lihat App\Support\PermissionGroups).
-                'permission_labels' => $role->permissions->take(4)
-                    ->map(fn ($p) => ['name' => (string) $p->name, 'label' => $p->displayLabel()])
-                    ->values(),
+                // Daftar kosong berarti "semua" pada dimensi itu (RoleScopeService).
                 'restrict' => [
-                    'business_units' => $role->business_units_count,
-                    'companies' => $role->companies_count,
-                    'locations' => $role->locations_count,
-                    'employees' => $role->employees_count,
+                    'business_units' => $role->businessUnits->pluck('name')->values(),
+                    'companies' => $role->companies->pluck('name')->values(),
+                    'locations' => $role->locations->pluck('name')->values(),
+                    'employees' => (int) $role->employees_count,
                 ],
                 'users_count' => $role->users_count,
                 'urls' => [
