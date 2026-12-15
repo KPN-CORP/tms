@@ -2,203 +2,129 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\KpnBusinessUnit;
-use App\Models\User;
+use App\Models\Idea;
+use App\Models\Project;
 use App\Services\Dashboard\MetricScopeService;
-use App\Support\Navigation\InertiaRoutes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Dashboard sesuai "Dashboard Matrix":
- *  Filter : Business Unit & Unit (sumber Darwinbox/hcis), Period From & Period To (TMS).
- *  Data   : 5 metrik Idea + 6 metrik Project.
+ * Dashboard = landing page TMS untuk semua user yang login.
  *
- * Cakupan data tambahan lewat dropdown "Act as": Admin = seluruh organisasi,
- * Myself = milik sendiri. Dropdown-nya dikendalikan permission 'dashboard.act-as'
- * (bisa dicentang per role lewat Role Management), bukan nama role di dalam kode —
- * sehingga role baru pun bisa diberi akses ini tanpa mengubah kode. Tanpa permission
- * tersebut, cakupan selalu dikunci ke "Myself".
+ * Tujuannya mengajak orang mengajukan ide, bukan memantau angka — kartu metrik
+ * yang lama pindah ke Report > Statistic (StatisticController, khusus pemegang
+ * 'statistic.view').
  *
- * Kartu dikirim ke Vue sebagai daftar siap render (label, angka, nada warna, dan
- * URL tujuan). Pemilihan tujuan drill-down bergantung pada izin 'report.view',
- * jadi perhitungannya tetap di server — halaman tidak boleh menebak hak akses.
+ * Angka "impact" sengaja SELURUH ORGANISASI (MetricScopeService dengan
+ * $mine = false, tanpa filter) supaya terasa besar dan memotivasi. Yang dikirim
+ * hanya cacah agregat — tidak ada baris yang bisa dibuka dari sini, jadi role
+ * scope tidak dilanggar. Definisi metriknya tetap satu: MetricScopeService.
  */
 class DashboardController extends Controller
 {
-    /** Pilihan "Act as" pada dropdown dashboard. */
-    private const VIEWS = ['myself' => 'Myself', 'admin' => 'Admin'];
+    /** Jumlah project selesai yang ditampilkan di bagian "Recently delivered". */
+    private const FEATURED_LIMIT = 3;
 
-    /** Permission yang memunculkan dropdown "Act as" (diatur di Role Management). */
-    private const PERMISSION_ACT_AS = 'dashboard.act-as';
-
-    /**
-     * Halaman tujuan bila user TIDAK punya 'report.view'. My Ideas / My Project
-     * sudah tersaring ke datanya sendiri, jadi tidak perlu konteks Report.
-     *
-     * [nama route, nilai ?phase].
-     */
-    private const FALLBACK_ROUTES = [
-        'idea_draft' => ['ideas.index', null],
-        'idea_cumulative_submit' => ['ideas.index', null],
-        'idea_in_submitted' => ['ideas.index', null],
-        'idea_approved' => ['ideas.index', null],
-        'idea_projects_generated' => ['projects.index', null],
-        'project_in_submitted' => ['projects.index', null],
-        'project_cumulative_appr' => ['projects.index', null],
-        'project_ongoing' => ['projects.implementation', 'implementation'],
-        'project_delayed' => ['projects.implementation', 'implementation'],
-        'project_completed' => ['projects.completion', 'completion'],
-        'project_avg_improvement' => ['projects.completion', 'completion'],
-    ];
+    public function __construct(private readonly MetricScopeService $metrics)
+    {
+    }
 
     public function index(Request $request): Response
     {
         $user = $request->user();
 
-        $canActAs = $user->can(self::PERMISSION_ACT_AS);
-        $as = $request->query('as');
-        $as = array_key_exists($as, self::VIEWS) ? $as : ($canActAs ? 'admin' : 'myself');
-
-        if (! $canActAs) {
-            $as = 'myself'; // tanpa izin, hanya boleh melihat data sendiri
-        }
-
-        $request->validate([
-            'from' => ['nullable', 'date'],
-            'to' => ['nullable', 'date'],
-        ]);
-
-        // Business Unit & Unit disaring memakai NAMA (snapshot dari Darwinbox yang
-        // ikut tersimpan di ide), sama seperti filter di halaman My Ideas / My Project.
-        $filters = [
-            'bu' => $request->filled('bu') ? $request->get('bu') : null,
-            'unit' => $request->filled('unit') ? $request->get('unit') : null,
-            'from' => $request->filled('from') ? $request->date('from')->startOfDay() : null,
-            'to' => $request->filled('to') ? $request->date('to')->endOfDay() : null,
-        ];
-
-        $mine = $as === 'myself';
-
-        // Seluruh angka kartu dalam beberapa query bergrup, bukan satu COUNT
-        // per kartu. Definisinya tetap di MetricScopeService.
-        $scope = app(MetricScopeService::class);
-        $counts = $scope->counts($user, $mine, $filters);
-
         return Inertia::render('Dashboard', [
-            'ideaCards' => $this->ideaCards($counts, $filters, $as),
-            'projectCards' => $this->projectCards($counts, $scope->averageImprovement($user, $mine, $filters), $filters, $as),
-            'canActAs' => $canActAs,
-            'as' => $as,
-            'views' => self::VIEWS,
-            'filters' => [
-                'bu' => $filters['bu'],
-                'unit' => $filters['unit'],
-                'from' => $filters['from']?->format('Y-m-d'),
-                'to' => $filters['to']?->format('Y-m-d'),
+            'impact' => fn () => $this->impact($user),
+            'featured' => fn () => $this->featured(),
+            'mine' => fn () => $this->mine($user),
+            'links' => [
+                'createIdea' => $user->can('idea.create') ? route('ideas.create') : null,
+                'myIdeas' => $user->can('idea.create') ? route('ideas.index') : null,
+                'projects' => route('projects.index'),
+                'guidelines' => $user->can('guideline.view') || $user->can('guideline.upload')
+                    ? route('guidelines.index')
+                    : null,
             ],
-            'hasFilter' => (bool) array_filter($filters),
-
-            // Daftar Business Unit cukup kecil untuk ikut payload; daftar Unit
-            // tetap diambil saat dibutuhkan (cascade) karena bergantung BU.
-            'businessUnits' => KpnBusinessUnit::names()
-                ->reject(fn ($name) => mb_strtolower(trim((string) $name)) === 'others')
-                ->values(),
         ]);
     }
 
-    /* ---- Metrik ------------------------------------------------------ */
+    /* ---- Angka organisasi --------------------------------------------------- */
 
-    /**
-     * 5 metrik Idea pada Dashboard Matrix.
-     *
-     * Cacahnya diambil dari MetricScopeService — definisi yang sama persis dipakai
-     * Report saat kartu diklik, sehingga angka dan daftarnya tidak mungkin beda.
-     */
-    private function ideaCards(array $counts, array $f, string $as): array
+    private function impact($user): array
     {
-        $n = fn (string $metric) => $counts[$metric] ?? 0;
+        $none = ['bu' => null, 'unit' => null, 'from' => null, 'to' => null];
+        $c = $this->metrics->counts($user, false, $none);
 
         return [
-            $this->card('idea_draft', 'Total Idea Draft', $n('idea_draft'), 'neutral', $f, $as),
-            $this->card('idea_cumulative_submit', 'Cumulative Total Submitted Ideas', $n('idea_cumulative_submit'), 'neutral', $f, $as),
-            $this->card('idea_in_submitted', 'Total Idea in Submitted Status', $n('idea_in_submitted'), 'info', $f, $as),
-            $this->card('idea_approved', 'Total Idea Approved for Implementation', $n('idea_approved'), 'success', $f, $as),
-            $this->card('idea_projects_generated', 'Cumulative Total Project Generated from Approved Idea', $n('idea_projects_generated'), 'brand', $f, $as),
-        ];
-    }
-
-    /** 6 metrik Project pada Dashboard Matrix. */
-    private function projectCards(array $counts, float $avgImprovement, array $f, string $as): array
-    {
-        $n = fn (string $metric) => $counts[$metric] ?? 0;
-
-        return [
-            $this->card('project_in_submitted', 'Total Project in Submitted Status', $n('project_in_submitted'), 'info', $f, $as),
-            $this->card('project_cumulative_appr', 'Cumulative Total Approved Projects', $n('project_cumulative_appr'), 'success', $f, $as),
-            $this->card('project_ongoing', 'Total Project in Ongoing Status', $n('project_ongoing'), 'neutral', $f, $as),
-            $this->card('project_delayed', 'Total Projects in Delayed Status', $n('project_delayed'), 'warning', $f, $as),
-            $this->card('project_completed', 'Total Completed Projects', $n('project_completed'), 'success', $f, $as),
-            $this->card(
-                'project_avg_improvement',
-                'Average % Improvement',
-                // 0 tetap ditampilkan sebagai 0, bukan string kosong.
-                $avgImprovement ?: 0,
-                'neutral',
-                $f,
-                $as,
-                suffix: '%',
-            ),
-        ];
-    }
-
-    private function card(string $metric, string $label, float|int $value, string $tone, array $f, string $as, string $suffix = ''): array
-    {
-        [$href, $route] = $this->drillDown($metric, $f, $as);
-
-        return [
-            'metric' => $metric,
-            'label' => $label,
-            'value' => $suffix === '' ? $value : $value . $suffix,
-            'tone' => $tone,
-            'href' => $href,
-            // Report masih halaman Blade; tautan ke sana tidak boleh berupa
-            // kunjungan Inertia. Lihat App\Support\Navigation\InertiaRoutes.
-            'external' => ! InertiaRoutes::has($route),
+            // Ide yang benar-benar diajukan (draft tidak dihitung).
+            'ideas' => $c['idea_cumulative_submit'] ?? 0,
+            'approvedIdeas' => $c['idea_approved'] ?? 0,
+            'running' => ($c['project_ongoing'] ?? 0) + ($c['project_delayed'] ?? 0),
+            'delivered' => $c['project_completed'] ?? 0,
+            'avgImprovement' => $this->metrics->averageImprovement($user, false, $none),
+            // Jumlah unit bisnis yang pernah mengajukan ide — "lintas organisasi".
+            'businessUnits' => Idea::query()
+                ->whereNotIn('status', ['draft'])
+                ->whereNotNull('business_unit_name')
+                ->distinct()
+                ->count('business_unit_name'),
         ];
     }
 
     /**
-     * Tujuan saat kartu diklik.
-     *
-     * Pemegang 'report.view' diarahkan ke menu Report (satu-satunya tampilan
-     * lintas organisasi), lengkap dengan filter yang sama. Selain itu ke My
-     * Ideas / My Project sesuai fase metriknya.
-     *
-     * @return array{0: string, 1: string} [URL, nama route]
+     * Project yang paling baru selesai. Hanya nama, kategori, BU, tanggal dan
+     * rata-rata improvement — tanpa tautan, karena detail project tetap tunduk
+     * pada aturan akses masing-masing.
      */
-    private function drillDown(string $metric, array $f, string $as): array
+    private function featured(): array
     {
-        $common = array_filter([
-            'metric' => $metric,
-            'bu' => $f['bu'] ?: null,
-            'unit' => $f['unit'] ?: null,
-        ]);
+        $completedAt = DB::table('project_status_logs')
+            ->selectRaw('max(created_at)')
+            ->whereColumn('project_status_logs.project_id', 'projects.id')
+            ->where('new_status', 'completed');
 
-        if (request()->user()?->can('report.view')) {
-            return [
-                route('reports.index', $common + array_filter([
-                    'from' => $f['from']?->format('Y-m-d'),
-                    'to' => $f['to']?->format('Y-m-d'),
-                    'mine' => $as === 'myself' ? 1 : null,
-                ])),
-                'reports.index',
-            ];
-        }
+        return Project::query()
+            ->where('status', 'completed')
+            ->select(['id', 'project_id', 'project_name', 'project_category_id', 'idea_id', 'updated_at'])
+            ->selectSub($completedAt, 'completed_at')
+            ->with(['category:id,name', 'idea:idea_id,business_unit_name'])
+            ->withAvg('indicators', 'improvement')
+            ->orderByDesc('completed_at')
+            ->orderByDesc('updated_at')
+            ->limit(self::FEATURED_LIMIT)
+            ->get()
+            ->map(fn (Project $p) => [
+                'id' => $p->id,
+                'name' => $p->project_name,
+                'category' => $p->category?->name,
+                'businessUnit' => $p->idea?->business_unit_name,
+                'completedAt' => $p->completed_at ?? $p->updated_at?->toIso8601String(),
+                'improvement' => $p->indicators_avg_improvement !== null
+                    ? round((float) $p->indicators_avg_improvement, 1)
+                    : null,
+            ])
+            ->all();
+    }
 
-        [$route] = self::FALLBACK_ROUTES[$metric] ?? ['ideas.index', null];
+    /* ---- Ringkasan pribadi -------------------------------------------------- */
 
-        return [route($route, $common), $route];
+    private function mine($user): array
+    {
+        $perStatus = Idea::query()
+            ->where('user_id', $user->id)
+            ->select('status', DB::raw('count(*) as c'))
+            ->groupBy('status')
+            ->pluck('c', 'status');
+
+        $sum = fn (array $statuses) => (int) collect($statuses)->sum(fn ($s) => (int) $perStatus->get($s, 0));
+
+        return [
+            'draft' => $sum(['draft']),
+            'inReview' => $sum(['submitted', 'review']),
+            'approved' => $sum(['approved', 'project_created']),
+            'projects' => $this->metrics->projectScope($user, true, [])->count(),
+        ];
     }
 }

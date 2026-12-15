@@ -233,9 +233,11 @@ Actual/realisation data bypasses staging and uses the Leader-submits → Sponsor
 
 ## Dashboard & Report
 
-`App\Services\Dashboard\MetricScopeService::METRICS` is the **single definition** of every dashboard metric (5 idea + 6 project). `DashboardController` calls it for the card numbers and `ReportController` calls the same query for the row list when a card is clicked, so the two can never drift. Add a metric there, not in a controller.
+`/dashboard` is a **landing page** for every signed-in user (and every role's `homeRoute()`): hero + CTA, organisation-wide impact counters, how it works, benefits, recently delivered projects, the user's own activity, FAQ. Its counters call `MetricScopeService` with `$mine = false` and no filters -- aggregate counts only, nothing drillable. The metric cards that used to live there are **Report → Statistic** (`/report/statistic`, `StatisticController`, `pages/Reports/Statistic.vue`), gated by `permission:statistic.view` (Admin, Super Admin).
 
-The dashboard's "Act as" dropdown (Myself / Admin) is gated by the `dashboard.act-as` permission, not by a role name, so new roles can be granted it from Role Management. Without the permission the scope is locked to Myself. Business Unit and Unit filters match on the **name snapshot** stored on the idea, the same way My Ideas / My Project filter.
+`App\Services\Dashboard\MetricScopeService::METRICS` is the **single definition** of every Statistic metric (5 idea + 6 project). `StatisticController` calls it for the card numbers and `ReportController` calls the same query for the row list when a card is clicked, so the two can never drift. Add a metric there, not in a controller.
+
+The Statistic page's "Act as" dropdown (Myself / Admin) is gated by the `dashboard.act-as` permission, not by a role name, so new roles can be granted it from Role Management. Without the permission the scope is locked to Myself. Business Unit and Unit filters match on the **name snapshot** stored on the idea, the same way My Ideas / My Project filter.
 
 Report (`permission:report.view`) is the only cross-organisation view; it is also the page that turns on `ReportOverride`, including the pencil button that lets an `override.role` holder act on behalf of a committee member. `ReportController::download` streams CSV with the same filters and search.
 

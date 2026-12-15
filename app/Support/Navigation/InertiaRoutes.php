@@ -37,6 +37,7 @@ class InertiaRoutes
         'projects.show',
 
         'reports.index',
+        'reports.statistic',
 
         'admin.committee.index',
         'admin.committee.form',

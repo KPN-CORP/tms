@@ -79,7 +79,9 @@ class User extends Authenticatable
 
     public function homeRoute(): string
     {
-        return $this->hasAnyRole(['Admin', 'Super Admin']) ? 'dashboard' : 'ideas.index';
+        // Dashboard kini landing page untuk semua user (mengajak membuat ide),
+        // jadi semua role mendarat di sana sesudah login.
+        return 'dashboard';
     }
 
 

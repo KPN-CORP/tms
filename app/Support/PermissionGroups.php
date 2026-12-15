@@ -35,6 +35,7 @@ class PermissionGroups
         'dashboard' => 'Monitoring',
         'history' => 'Monitoring',
         'report' => 'Monitoring',
+        'statistic' => 'Monitoring',
         'role' => 'Administration',
         'user' => 'Administration',
         'team' => 'Administration',

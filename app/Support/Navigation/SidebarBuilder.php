@@ -115,7 +115,14 @@ class SidebarBuilder
             ]],
 
             ['report', 'Report', [
-                $this->item('report', 'Report', 'reports.index', icon: 'report', permission: 'report.view', active: ['reports.*']),
+                // Dropdown: Statistic + daftar Report (dashboard metrik, khusus
+                // pemegang 'statistic.view'). Parent hilang bila tak ada anak terlihat.
+                $this->item('reportMenu', 'Report', null, icon: 'report',
+                    active: ['reports.*'],
+                    children: [
+                        $this->item('statistic', 'Statistic', 'reports.statistic', permission: 'statistic.view', active: ['reports.statistic']),
+                        $this->item('report', 'Report', 'reports.index', permission: 'report.view', active: ['reports.index']),
+                    ]),
             ]],
 
             ['guidelines', 'Guidelines', [

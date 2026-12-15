@@ -14,6 +14,7 @@ use App\Http\Controllers\GuidelineController;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\EmailNotificationController;
 use App\Http\Controllers\ReportController;
+use App\Http\Controllers\StatisticController;
 use App\Http\Controllers\SlaSettingController;
 use App\Http\Controllers\Auth\SsoController;
 
@@ -303,6 +304,11 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/report', [ReportController::class, 'index'])->name('reports.index');
         Route::get('/report/download', [ReportController::class, 'download'])->name('reports.download');
     });
+
+    // Report > Statistic — dashboard metrik (dulu di /dashboard), khusus admin.
+    Route::get('/report/statistic', [StatisticController::class, 'index'])
+        ->middleware('permission:statistic.view')
+        ->name('reports.statistic');
 
     /*
     |--------------------------------------------------------------------------
