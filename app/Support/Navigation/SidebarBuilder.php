@@ -5,10 +5,7 @@ namespace App\Support\Navigation;
 use App\Models\CommitteeAssignment;
 use App\Models\Project;
 use App\Models\User;
-use App\Services\Idea\IdeaWorkflowService;
-use App\Services\Project\ProjectApprovalWorkflowService;
-use App\Services\Project\ProjectChangeStagingService;
-use App\Services\Project\ProjectUpdateService;
+use App\Services\TaskBox\TaskBoxService;
 use Illuminate\Support\Facades\Route;
 
 /**
@@ -28,10 +25,7 @@ class SidebarBuilder
     private ?array $cache = null;
 
     public function __construct(
-        private readonly IdeaWorkflowService $ideaWorkflow,
-        private readonly ProjectApprovalWorkflowService $projectWorkflow,
-        private readonly ProjectChangeStagingService $changeStaging,
-        private readonly ProjectUpdateService $updates,
+        private readonly TaskBoxService $taskBox,
     ) {
     }
 
@@ -51,52 +45,37 @@ class SidebarBuilder
         $projectCommittee = $this->isProjectCommittee($user);
         $punyaProject = $this->canManageProject($user);
 
-        $ideaTasks = $ideaCommittee
-            ? $this->ideaWorkflow->reviewQueueFor($user)->count()
-            : 0;
-
-        // Ketiga antrean project SELALU mensyaratkan user berperan pada sesuatu:
-        // Sponsor/Leader/anggota project, committee project, atau committee ide
-        // (penyetuju perubahan Sponsor & Leader). Bila tidak satu pun, jumlahnya
-        // pasti 0 -- jadi tiga COUNT-nya tidak perlu dikirim sama sekali.
-        $projectTasks = ($projectCommittee || $punyaProject || $ideaCommittee)
-            ? $this->projectTaskCount($user)
+        // Satu Task Box untuk semua jenis approval. Antreannya SELALU mensyaratkan
+        // user berperan pada sesuatu (committee ide/project, atau Sponsor/Leader/
+        // anggota project); bila tidak satu pun, jumlahnya pasti 0 -- jadi
+        // query hitungannya tidak perlu dikirim sama sekali. Hitungan = definisi
+        // yang sama dengan halaman Task Box (TaskBoxService).
+        $tasks = ($ideaCommittee || $projectCommittee || $punyaProject)
+            ? array_sum($this->taskBox->counts($user))
             : 0;
 
         $definitions = [
             [null, null, [
                 // Dashboard terbuka untuk semua user yang login.
                 $this->item('dashboard', 'Dashboard', 'dashboard', icon: 'dashboard', active: ['dashboard']),
-            ]],
 
-            ['ideas', 'Ideas', [
-                $this->item('myIdeas', 'My Ideas', null, icon: 'idea', permission: 'idea.create',
-                    active: ['ideas.index', 'ideas.create', 'ideas.edit', 'projects.shell', 'projects.shell.progress'],
-                    children: [
-                        $this->item('ideas', 'Ideas', 'ideas.index', active: ['ideas.index', 'ideas.create', 'ideas.edit']),
-                        $this->item('projectShell', 'Project Shell', 'projects.shell', active: ['projects.shell', 'projects.shell.progress']),
-                    ]),
-                $this->item('ideaTaskBox', 'Task Box', 'ideas.taskbox', icon: 'inbox',
-                    show: $ideaCommittee,
-                    badge: $ideaTasks,
-                    active: ['ideas.taskbox', 'ideas.review.*', 'projects.create']),
-            ]],
+                // Committee mana pun, ATAU sedang punya tugas -- yang terakhir
+                // membuka Task Box untuk Sponsor yang bukan committee.
+                $this->item('taskBox', 'Task Box', 'taskbox.index', icon: 'inbox',
+                    show: $ideaCommittee || $projectCommittee || $tasks > 0,
+                    badge: $tasks,
+                    active: ['taskbox.*', 'ideas.review.*', 'projects.create']),
 
-            ['project', 'Project', [
-                $this->item('myProject', 'My Project', null, icon: 'project',
+                $this->item('myIdeas', 'My Ideas', 'ideas.index', icon: 'idea', permission: 'idea.create',
+                    active: ['ideas.index', 'ideas.create', 'ideas.edit', 'ideas.show']),
+
+                $this->item('projectShell', 'Project Shell', 'projects.shell', icon: 'shell', permission: 'idea.create',
+                    active: ['projects.shell', 'projects.shell.progress']),
+
+                // Semua tahap (proposal, implementation, completion) di satu daftar.
+                $this->item('myProject', 'My Project', 'projects.index', icon: 'project',
                     show: $punyaProject,
-                    active: ['projects.index', 'projects.implementation', 'projects.completion', 'projects.show'],
-                    children: [
-                        $this->item('projectProposal', 'Project Proposal', 'projects.index', active: ['projects.index'], phase: null),
-                        $this->item('projectImplementation', 'Project Implementation', 'projects.implementation', active: ['projects.implementation'], phase: 'implementation'),
-                        $this->item('projectCompletion', 'Project Completion', 'projects.completion', active: ['projects.completion'], phase: 'completion'),
-                    ]),
-                $this->item('projectTaskBox', 'Task Box', 'projects.review', icon: 'review',
-                    // Committee di layer mana pun, ATAU sedang punya tugas -- yang
-                    // terakhir membuka Task Box untuk Sponsor yang bukan committee.
-                    show: $projectCommittee || $projectTasks > 0,
-                    badge: $projectTasks,
-                    active: ['projects.review']),
+                    active: ['projects.index', 'projects.show']),
             ]],
 
             ['adminSetting', 'Admin Setting', [
@@ -157,8 +136,6 @@ class SidebarBuilder
      * $icon adalah nama ikon di resources/js/layouts/partials/NavIcon.vue. Hanya
      * item level atas yang menampilkannya (sub-menu menjorok sejajar teks parent),
      * mengikuti kpn-tmp.
-     *
-     * $phase === false berarti "item ini tidak ikut aturan fase project".
      */
     private function item(
         string $key,
@@ -170,9 +147,8 @@ class SidebarBuilder
         int $badge = 0,
         array $active = [],
         array $children = [],
-        string|false|null $phase = false,
     ): array {
-        return compact('key', 'label', 'route', 'icon', 'permission', 'show', 'badge', 'active', 'children', 'phase');
+        return compact('key', 'label', 'route', 'icon', 'permission', 'show', 'badge', 'active', 'children');
     }
 
     /** Saring item yang tidak boleh dilihat user, lalu ubah jadi bentuk siap render. */
@@ -224,16 +200,8 @@ class SidebarBuilder
         return $item['permission'] === null || $user->can($item['permission']);
     }
 
-    /**
-     * Di halaman detail project, sub-menu aktif ditentukan oleh ?phase agar menu
-     * tetap menyorot fase yang membuka detail (Proposal/Implementation/Completion).
-     */
     private function isActive(array $item): bool
     {
-        if ($item['phase'] !== false && request()->routeIs('projects.show')) {
-            return $item['phase'] === request()->query('phase');
-        }
-
         return $item['active'] !== [] && request()->routeIs(...$item['active']);
     }
 
@@ -255,22 +223,6 @@ class SidebarBuilder
                 ->orWhereHas('members', fn ($m) => $m->where('user_id', $user->id))
                 ->orWhereHas('idea', fn ($i) => $i->where('user_id', $user->id));
         })->exists();
-    }
-
-    /**
-     * Jumlah item yang menunggu keputusan user DAN benar-benar bisa ia tindak --
-     * gate yang sama dengan tombol Approve/Reject, jadi badge turun sendiri
-     * begitu ia memutus.
-     *
-     * Ketiganya mengembalikan QUERY (lihat masing-masing reviewQueueFor), jadi
-     * biayanya tiga COUNT -- bukan memuat seluruh baris pending organisasi lalu
-     * menyaringnya di PHP seperti sebelumnya.
-     */
-    private function projectTaskCount(User $user): int
-    {
-        return $this->projectWorkflow->reviewQueueFor($user)->count()
-            + $this->changeStaging->reviewQueueFor($user)->count()
-            + $this->updates->reviewQueueFor($user)->count();
     }
 
     /** Terdaftar sebagai committee pada salah satu alur review project. */

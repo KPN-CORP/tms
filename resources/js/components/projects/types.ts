@@ -117,6 +117,7 @@ export interface ChangeReview {
 
 export interface ApprovalRow {
     id: number;
+    flow: 'proposal' | 'completion';
     layer: number;
     decision: string;
     note: string | null;
@@ -134,6 +135,10 @@ export interface StatusLogRow {
     created_at: string | null;
 }
 
+/** Tahap project, urut siklus hidup -- kuncinya sama dengan Project::STAGES di PHP. */
+export const STAGE_KEYS = ['proposal', 'implementation', 'completion'] as const;
+export type StageKey = (typeof STAGE_KEYS)[number];
+
 export interface ProjectDetail {
     id: number;
     project_id: string;
@@ -143,9 +148,9 @@ export interface ProjectDetail {
     expected_outcome: string | null;
     project_summary: string | null;
     status: ProjectStatus;
-    /** Snapshot status untuk badge; di fase proposal tidak mengikuti eksekusi. */
     badge_status: ProjectStatus;
     badge_label: string;
+    stage: StageKey;
     current_layer: number | null;
     created_at: string | null;
     leader_id: number | null;
@@ -206,6 +211,7 @@ export interface ShowUrls {
     draft: string;
     submit: string;
     submitChanges: string;
+    completionSubmit: string;
     cancel: string;
     sponsorApprove: string;
     sponsorRevision: string;

@@ -117,7 +117,7 @@ class ProjectController extends Controller
                 ->values(),
 
             'searchUrl' => route('org.employees'),
-            'backUrl' => route('ideas.taskbox', ['tab' => 'approved']),
+            'backUrl' => route('taskbox.index', ['type' => 'shell_submission']),
         ]);
     }
 
@@ -256,100 +256,24 @@ class ProjectController extends Controller
     }
 
 
+    /* ---- My Project ---------------------------------------------------- */
+
     /**
-     * Manage Project — daftar project yang berkaitan dengan user (row-level).
+     * My Project — SEMUA project yang berkaitan dengan user, di tahap mana pun.
+     * Tahap (Proposal / Implementation / Completion) adalah kolom & filter, bukan
+     * halaman terpisah; definisinya di Project::STAGES.
      */
-    /** Project Proposal — semua project terkait user (lifecycle proposal). */
     public function index(Request $request)
     {
-        return $this->projectList($request, [
-            // Kunci terjemahan untuk judul/subjudul halaman (resources/js/locales).
-            'key'           => 'proposal',
-            'title'         => 'My Project',
-            'subtitle'      => 'Projects related to you (as submitter, member, leader, sponsor, or committee).',
-            'route'         => 'projects.index',
-            'phaseStatuses' => null, // tidak dibatasi daftar izin...
-            // ...tapi status milik fase lain dibuang: Ongoing & Delayed ada di menu
-            // Project Implementation, Completion Review ada di Project Completion.
-            'excludeStatuses' => ['ongoing', 'delayed', 'completion_review'],
-            'statusMap'     => [
-                'draft'     => 'draft',
-                'submitted' => 'submitted',
-                'approved'  => 'approved',
-                'review'    => 'committee_review', // "On Review"
-                'revision'  => 'revision_required', // tab "Revision Required"
-                'rejected'  => 'rejected',
-            ],
-            'tabDefs' => [
-                'all'       => 'All',
-                'draft'     => 'Draft',
-                'submitted' => 'Submitted',
-                'approved'  => 'Approved',
-                'review'    => 'On Review',
-                'revision'  => 'Revision Required',
-                'rejected'  => 'Rejected',
-            ],
-        ]);
-    }
+        $user = $request->user();
 
-    /** Project Implementation — fase eksekusi (approved/ongoing/delayed). */
-    public function implementationIndex(Request $request)
-    {
-        return $this->projectList($request, [
-            'key'           => 'implementation',
-            'title'         => 'Project Implementation',
-            'subtitle'      => 'Projects that are approved and in progress (implementation).',
-            'route'         => 'projects.implementation',
-            'phase'         => 'implementation', // link Detail membuka mode Implementation (Actual aktif)
-            'phaseStatuses' => Project::EXECUTION_STATUSES, // approved, ongoing, delayed
-            'statusMap'     => [
-                'approved' => 'approved',
-                'ongoing'  => 'ongoing',
-                'delayed'  => 'delayed',
-            ],
-            'tabDefs' => [
-                'all'      => 'All',
-                'approved' => 'Approved',
-                'ongoing'  => 'Ongoing',
-                'delayed'  => 'Delayed',
-            ],
-        ]);
-    }
-
-    /** Project Completion — fase penyelesaian (completion review / completed). */
-    public function completionIndex(Request $request)
-    {
-        return $this->projectList($request, [
-            'key'           => 'completion',
-            'title'         => 'Project Completion',
-            'subtitle'      => 'Projects under completion review or already completed.',
-            'route'         => 'projects.completion',
-            'phase'         => 'completion', // link Detail menandai konteks Completion (highlight sidebar)
-            'phaseStatuses' => ['completion_review', 'completed'],
-            'statusMap'     => [
-                'review'    => 'completion_review',
-                'completed' => 'completed',
-            ],
-            'tabDefs' => [
-                'all'       => 'All',
-                'review'    => 'Completion Review',
-                'completed' => 'Completed',
-            ],
-        ]);
-    }
-
-    /**
-     * Builder daftar project bersama (Proposal/Implementation/Completion).
-     * Tampilan & filter BU/Unit identik; hanya fase status + tab yang berbeda.
-     */
-    private function projectList(Request $request, array $opts)
-    {
         $config = [
             'searchable'   => ['project_id', 'project_name'],
             'sortable'     => [
                 'project_id'       => 'project_id',
                 'project_name'     => 'project_name',
                 'project_category' => 'project_category',
+                'stage'            => new Expression(Project::stageSql(asRank: true)),
                 'status'           => 'status',
                 'created_at'       => 'created_at',
             ],
@@ -357,145 +281,123 @@ class ProjectController extends Controller
             'default_dir'  => 'desc',
         ];
 
-        // Base query bisa di-override (mis. Project Shell yang basisnya committee
-        // layer terakhir, bukan keterkaitan langsung user dengan project).
-        $base = $opts['base'] ?? Project::relatedTo($request->user()->id)
-            ->whereHas('idea', fn ($q) => $q->visibleTo($request->user()));
-
-        // Dibuka dari kartu Dashboard: status dibatasi ke definisi metrik, dan
-        // batasan fase halaman ini dilewati — satu metrik bisa mencakup beberapa
-        // fase sekaligus, sehingga jumlah barisnya tetap sama dgn angka kartunya.
+        // Dibuka dari kartu Statistic: basis diganti seluruhnya dengan definisi
+        // metriknya. Tidak cukup menyaring status — relatedTo() jauh lebih luas
+        // (ikut menghitung keanggotaan tim & committee) sedangkan metrik hanya
+        // menghitung pengaju ide / Leader / Sponsor, jadi jumlahnya akan beda.
         $metric = $request->get('metric');
         $metric = (MetricScopeService::exists($metric) && MetricScopeService::kindOf($metric) === 'project')
             ? $metric
             : null;
 
-        if ($metric) {
-            // Basis diganti seluruhnya dengan definisi metrik Dashboard. Tidak cukup
-            // hanya menyaring status: relatedTo() di atas jauh lebih luas (ikut
-            // menghitung keanggotaan tim & committee) sedangkan kartu Dashboard
-            // hanya menghitung pengaju ide / Leader / Sponsor — jumlahnya akan beda.
-            $base = app(MetricScopeService::class)->query(
+        $base = $metric
+            ? app(MetricScopeService::class)->query(
                 $metric,
-                $request->user(),
-                true,       // halaman ini memang khusus data milik user sendiri
+                $user,
+                true, // halaman ini memang khusus data milik user sendiri
                 ['bu' => null, 'unit' => null, 'from' => null, 'to' => null]
-            );
-        }
-
-        // Batasi ke status fase ini (Implementation/Completion). Proposal: null = semua.
-        if (! $metric && ! empty($opts['phaseStatuses'])) {
-            $base->whereIn('status', $opts['phaseStatuses']);
-        }
-
-        // Kebalikannya: buang status yang bukan urusan fase ini. Dipakai Proposal
-        // agar status fase eksekusi/penyelesaian tidak ikut nongol. Memakai daftar
-        // KECUALI (bukan daftar izin) supaya status baru tetap muncul secara default.
-        if (! $metric && ! empty($opts['excludeStatuses'])) {
-            $base->whereNotIn('status', $opts['excludeStatuses']);
-        }
+            )
+            : Project::relatedTo($user->id)
+                ->whereHas('idea', fn ($q) => $q->visibleTo($user));
 
         // Filter BU/Unit by NAMA (dropdown dari hcis) pada ide terkait project —
-        // logika sama seperti My Ideas / My Project.
-        $query = (clone $base)
+        // logika sama seperti My Ideas.
+        $query = $base
             ->when($request->filled('bu'), fn ($q) => $q->whereHas('idea', fn ($i) => $i->where('business_unit_name', $request->get('bu'))))
             ->when($request->filled('unit'), fn ($q) => $q->whereHas('idea', fn ($i) => $i->where('department_name', $request->get('unit'))))
             ->with([
                 'idea.businessUnit', 'sponsor', 'leader',
-                // Dipakai Project::isTeamMember() pada fase implementation —
-                // satu query untuk seluruh halaman, bukan exists() per baris.
+                // Dipakai Project::isTeamMember() — satu query untuk seluruh
+                // halaman, bukan exists() per baris.
                 'members',
             ])
             // Dipakai Project::canLeaderEditProposal(). Nilainya ikut sebagai
             // kolom pada query daftar, jadi tidak menambah round-trip sama sekali.
             ->withExists(['updates as has_approved_update' => fn ($q) => $q
                 ->reorder()
-                ->where('status', 'approved')]);
+                ->where('status', 'approved')])
+            ->selectRaw(Project::stageSql() . ' as list_stage');
 
         $this->applyListSearchSort($query, $request, $config);
 
-        // Jumlah per status (angka di tab) — sadar search & filter, sebelum tab.
+        // Jumlah per tahap & status dalam satu query — sadar search & filter,
+        // sebelum tahap/status dipilih.
         //
-        // toBase(), BUKAN getQuery(): getQuery() mengembalikan query dasar tanpa
-        // menerapkan global scope, sehingga draft shell ikut terhitung padahal
-        // daftarnya sendiri menyembunyikan mereka (lihat Project::booted) — angka
-        // tab jadi lebih besar daripada jumlah baris yang tampil. toBase()
-        // menerapkan scope lebih dulu.
+        // toBase(), BUKAN getQuery(): getQuery() tidak menerapkan global scope,
+        // sehingga draft shell ikut terhitung padahal daftarnya menyembunyikan
+        // mereka (lihat Project::booted).
         $counts = (clone $query)->reorder()->toBase()
-            ->select('status', DB::raw('count(*) as c'))
-            ->groupBy('status')
-            ->pluck('c', 'status');
+            ->select('status', DB::raw(Project::stageSql() . ' as list_stage'), DB::raw('count(*) as c'))
+            ->groupBy('list_stage', 'status')
+            ->get();
 
-        $statusMap = $opts['statusMap'];
-        $tab = array_key_exists($request->get('tab'), $statusMap) ? $request->get('tab') : 'all';
+        $stage = array_key_exists((string) $request->get('stage'), Project::STAGES) ? $request->get('stage') : 'all';
+        $inStage = $stage === 'all' ? $counts : $counts->where('list_stage', $stage);
+
+        // Pilihan status mengikuti tahap; Cancelled bisa terjadi di tahap mana pun.
+        $statuses = collect(Project::STATUS_BADGES)
+            ->map(fn (array $badge) => $badge[0])
+            ->when($stage !== 'all', fn ($c) => $c->only([...Project::STAGES[$stage], 'cancelled']));
+
+        $tab = $statuses->has((string) $request->get('tab')) ? $request->get('tab') : 'all';
+
+        if ($stage !== 'all') {
+            $query->whereRaw(Project::stageSql() . ' = ?', [$stage]);
+        }
         if ($tab !== 'all') {
-            $query->where('status', $statusMap[$tab]);
+            $query->where('projects.status', $tab);
         }
 
         $perPage = $this->listPerPage($request);
-
         $sortState = $this->listSortState($request, $config);
-        $phase = $opts['phase'] ?? null;
-        $detailRoute = $opts['detailRoute'] ?? 'projects.show';
-        $user = $request->user();
-
         $projects = $query->paginate($perPage)->withQueryString();
 
         // Pemeriksaan "committee layer terakhir ide" untuk SELURUH baris halaman
-        // ini dalam satu query, sebelum baris dipetakan. Tanpa ini setiap baris
-        // membayarnya sendiri lewat Project::leadershipRights().
-        if ($phase === null) {
-            app(IdeaWorkflowService::class)->warmLastLayerCommittee(
-                $projects->getCollection()->pluck('idea')->filter(),
-                $user
-            );
-        }
+        // ini dalam satu query. Tanpa ini setiap baris membayarnya sendiri lewat
+        // Project::leadershipRights().
+        app(IdeaWorkflowService::class)->warmLastLayerCommittee(
+            $projects->getCollection()->pluck('idea')->filter(),
+            $user
+        );
 
         return Inertia::render('Projects/List', [
-            'projects' => $projects->through(
-                function (Project $project) use ($detailRoute, $phase, $user) {
-                    $params = $phase
-                        ? ['project' => $project, 'phase' => $phase]
-                        : ['project' => $project];
+            'projects' => $projects->through(fn (Project $project) => [
+                'id' => $project->id,
+                'project_id' => $project->project_id,
+                'project_name' => $project->project_name,
+                'project_category' => $project->project_category,
+                'stage' => $project->list_stage,
+                'stage_label' => Project::STAGE_LABELS[$project->list_stage],
+                'status' => $project->status,
+                'status_label' => $project->statusBadge()[0],
+                'leader' => $project->leader ? [
+                    'name' => $project->leader->name,
+                    'employee_id' => $project->leader->employee_id,
+                ] : null,
+                'sponsor' => $project->sponsor ? [
+                    'name' => $project->sponsor->name,
+                    'employee_id' => $project->sponsor->employee_id,
+                ] : null,
 
-                    return [
-                        'id' => $project->id,
-                        'project_id' => $project->project_id,
-                        'project_name' => $project->project_name,
-                        'project_category' => $project->project_category,
-                        'status' => $project->status,
-                        'status_label' => $project->statusBadge()[0],
-                        'leader' => $project->leader ? [
-                            'name' => $project->leader->name,
-                            'employee_id' => $project->leader->employee_id,
-                        ] : null,
-                        'sponsor' => $project->sponsor ? [
-                            'name' => $project->sponsor->name,
-                            'employee_id' => $project->sponsor->employee_id,
-                        ] : null,
+                // Pensil hanya muncul bila user memang boleh mengubah pada tahap
+                // project saat ini.
+                'can_edit' => $project->isEditableInPhase($user, $project->list_stage),
 
-                        // Pensil hanya muncul bila user memang boleh mengubah pada
-                        // fase ini; Project Shell read-only jadi tidak pernah.
-                        'can_edit' => $detailRoute === 'projects.show'
-                            && $project->isEditableInPhase($user, $phase),
+                'urls' => [
+                    'edit' => route('projects.show', $project),
+                    'view' => route('projects.show', ['project' => $project, 'view' => 1]),
+                ],
+            ]),
 
-                        'urls' => [
-                            'edit' => route($detailRoute, $params),
-                            'view' => route($detailRoute, $params + ['view' => 1]),
-                        ],
-                    ];
-                }
-            ),
-
-            // Detail project masih halaman Blade — tautannya tidak boleh berupa
-            // kunjungan Inertia. Lihat App\Support\Navigation\InertiaRoutes.
-            'detailIsExternal' => ! InertiaRoutes::has($detailRoute),
+            'detailIsExternal' => ! InertiaRoutes::has('projects.show'),
 
             'filters' => [
                 'q' => $request->get('q'),
                 'bu' => $request->get('bu'),
                 'unit' => $request->get('unit'),
+                'stage' => $stage === 'all' ? null : $stage,
                 'tab' => $tab,
+                'metric' => $metric,
                 'per_page' => $perPage,
                 'sort' => $sortState['sort'],
                 'dir' => $sortState['dir'],
@@ -504,27 +406,37 @@ class ProjectController extends Controller
             // Business Unit dari master_bisnisunits; Unit di-cascade saat dibutuhkan.
             'businessUnits' => KpnBusinessUnit::names()->values(),
 
-            // Angka tab memetakan kunci tab -> status DB lewat statusMap.
-            'tabs' => collect($opts['tabDefs'])->map(fn (string $label, string $key) => [
+            'stages' => collect(Project::STAGE_LABELS)->map(fn (string $label, string $key) => [
                 'key' => $key,
                 'label' => $label,
-                'count' => $key === 'all'
-                    ? (int) $counts->sum()
-                    : (int) $counts->get($statusMap[$key] ?? '', 0),
+                'count' => (int) $counts->where('list_stage', $key)->sum('c'),
             ])->values(),
 
-            'page' => [
-                'key' => $opts['key'],
-                'title' => $opts['title'],
-                'subtitle' => $opts['subtitle'],
-                'url' => route($opts['route']),
-                'createHint' => $opts['createHint'] ?? null,
-            ],
+            'tabs' => $statuses
+                ->map(fn (string $label, string $key) => [
+                    'key' => $key,
+                    'label' => $label,
+                    'count' => (int) $inStage->where('status', $key)->sum('c'),
+                ])
+                ->prepend(['key' => 'all', 'label' => 'All', 'count' => (int) $inStage->sum('c')])
+                ->values(),
 
-            // Konteks kartu Dashboard (bila halaman ini dibuka dari sana).
+            // Konteks kartu Statistic (bila halaman ini dibuka dari sana).
             'metric' => $metric,
             'metricLabel' => $metric ? MetricScopeService::labelOf($metric) : null,
         ]);
+    }
+
+    /** URL lama Project Implementation -> My Project pada tahap yang sama. */
+    public function implementationIndex(Request $request)
+    {
+        return redirect()->route('projects.index', ['stage' => 'implementation'] + $request->except(['tab', 'page']));
+    }
+
+    /** URL lama Project Completion -> My Project pada tahap yang sama. */
+    public function completionIndex(Request $request)
+    {
+        return redirect()->route('projects.index', ['stage' => 'completion'] + $request->except(['tab', 'page']));
     }
 
     /* ---- Project Shell (My Ideas > Project Shell) -------------------- */
@@ -979,18 +891,9 @@ class ProjectController extends Controller
         $user = $request->user();
 
         // Permintaan perubahan pada project ini yang menunggu keputusan user.
-        // Dihitung lebih awal karena ikut menentukan tampilnya kolom Actual.
         // Termasuk permintaan yang diputus mewakili penilai lain (override.role),
         // sehingga tombol pensil di Report benar-benar membuka panel keputusannya.
         $changeReviews = app(ProjectChangeStagingService::class)->decidableOn($project, $user);
-
-        // Field "Actual" ditentukan oleh FASE PROJECT, bukan oleh pintu masuk:
-        // selama proposal belum disetujui Actual disembunyikan, dan begitu proposal
-        // di-approve ia tampil di mana pun detail dibuka (My Project, Task Box,
-        // Report, dsb). Patokan ini stabil — tidak berubah mengikuti peran pembuka
-        // halaman maupun ada-tidaknya parameter di URL.
-        $isImplementationView = $request->query('phase') === 'implementation';
-        $showActual = $project->proposalApproved();
 
         // Opsi PIC = anggota tim project (Leader + Sponsor + Members).
         $teamMembers = collect([$project->leader, $project->sponsor])
@@ -1015,8 +918,6 @@ class ProjectController extends Controller
 
         $data = [
             'project'            => $project,
-            'showActual'         => $showActual,
-            'phase'              => $isImplementationView ? 'implementation' : null,
             // ?view=1 (tombol mata di daftar) memaksa halaman jadi lihat-saja,
             // walaupun user sebenarnya berwenang mengubah.
             'canEdit'            => ! $request->boolean('view') && $project->canLeaderEditProposal($user),
@@ -1111,7 +1012,6 @@ class ProjectController extends Controller
         $idea = $project->idea;
         $usersById = $data['users']->keyBy('id');
         $pending = $data['pendingChanges'];
-        $showActual = $data['showActual'];
 
         // Perubahan Leader yang masih ditahan, kalau ada.
         $leadershipPending = $pending[Project::class . '#' . $project->id] ?? null;
@@ -1119,14 +1019,11 @@ class ProjectController extends Controller
             ? $leadershipPending
             : null;
 
-        // Badge status: di tampilan Project Proposal, project yang sudah lewat
-        // approval tetap "Approved" — snapshot proposal, bukan progres eksekusi.
-        $badgeStatus = $project->status;
+        $completionFrom = $this->firstCompletionApprovalId($project);
 
-        if ($data['phase'] !== 'implementation'
-            && in_array($project->status, ['ongoing', 'delayed', 'completion_review', 'completed'], true)) {
-            $badgeStatus = 'approved';
-        }
+        // Badge = status sebenarnya, sama dengan daftar My Project. (Dulu "Approved"
+        // di menu Proposal; menu per fase itu sudah tidak ada.)
+        $badgeStatus = $project->status;
 
         $cancellation = $project->status === 'cancelled' ? $project->cancellation() : null;
 
@@ -1143,6 +1040,8 @@ class ProjectController extends Controller
                 'badge_status' => $badgeStatus,
                 'badge_label' => Project::STATUS_BADGES[$badgeStatus][0]
                     ?? ucwords(str_replace('_', ' ', $badgeStatus)),
+                // Tahap menentukan tab yang aktif & terkunci (Project::STAGES).
+                'stage' => $project->stage(),
                 'current_layer' => $project->current_layer,
                 'created_at' => $project->created_at?->toIso8601ZuluString(),
                 'leader_id' => $project->project_leader_id,
@@ -1177,8 +1076,6 @@ class ProjectController extends Controller
                 'canEditTeam' => (bool) $data['canEditTeam'],
                 'proposalReadOnly' => (bool) $data['proposalReadOnly'],
             ],
-
-            'showActual' => $showActual,
 
             'members' => $project->members->map(fn (ProjectMember $m) => [
                 'id' => $m->id,
@@ -1303,6 +1200,7 @@ class ProjectController extends Controller
 
             'approvals' => $project->approvals->map(fn (ProjectApproval $a) => [
                 'id' => $a->id,
+                'flow' => $completionFrom !== null && $a->id >= $completionFrom ? 'completion' : 'proposal',
                 'layer' => $a->layer,
                 'decision' => $a->decision,
                 'note' => $a->note,
@@ -1392,6 +1290,7 @@ class ProjectController extends Controller
                 'draft' => route('projects.draft', $project),
                 'submit' => route('projects.submit', $project),
                 'submitChanges' => route('projects.changes.submit', $project),
+                'completionSubmit' => route('projects.completion.submit', $project),
                 'cancel' => route('projects.cancel', $project),
                 'sponsorApprove' => route('projects.sponsor.approve', $project),
                 'sponsorRevision' => route('projects.sponsor.revision', $project),
@@ -1400,6 +1299,29 @@ class ProjectController extends Controller
                 'reviewReject' => route('projects.review.reject', $project),
             ],
         ];
+    }
+
+    /**
+     * Id keputusan approval pertama yang milik alur COMPLETION; null bila belum ada.
+     *
+     * project_approvals tidak menyimpan alurnya, dan waktunya tidak aman dibandingkan
+     * dengan status log (created_at log lama diisi jam database, bukan UTC). Jadi dibaca dari urutan layer: dalam satu putaran
+     * proposal layer selalu naik, dan hanya mengulang setelah revision. Layer yang
+     * turun/mengulang tepat setelah 'approve' berarti alur berikutnya: completion.
+     */
+    private function firstCompletionApprovalId(Project $project): ?int
+    {
+        $previous = null;
+
+        foreach ($project->approvals->sortBy('id') as $approval) {
+            if ($previous && $previous->decision === 'approve' && $approval->layer <= $previous->layer) {
+                return $approval->id;
+            }
+
+            $previous = $approval;
+        }
+
+        return null;
     }
 
     /* ---- Submit proposal (Leader) & keputusan Sponsor ---------------- */
@@ -1561,110 +1483,6 @@ class ProjectController extends Controller
 
     /* ---- Committee review (Proposal & Completion) ------------------- */
 
-    public function reviewQueue(Request $request, ProjectApprovalWorkflowService $wf)
-    {
-        $config = [
-            'searchable'   => ['project_id', 'project_name'],
-            'sortable'     => [
-                'project_id'    => 'project_id',
-                'project_name'  => 'project_name',
-                'current_layer' => 'current_layer',
-                'status'        => 'status',
-                'created_at'    => 'created_at',
-            ],
-            'default_sort' => 'created_at',
-            'default_dir'  => 'desc',
-        ];
-
-        $base = $wf->reviewQueueFor($request->user());
-
-        // Project yang punya permintaan perubahan menunggu keputusan user ini ikut
-        // masuk Task Box — keputusannya diambil di panel Change Request pada detail.
-        // Termasuk update request jenis lama (Budget/Planning/Team/General) yang
-        // rutenya ke Sponsor, supaya semua tugas approval user ada di satu tempat.
-        $changeIds = app(ProjectChangeStagingService::class)
-            ->reviewQueueFor($request->user())
-            ->pluck('project_id')
-            ->merge(app(ProjectUpdateService::class)
-                ->reviewQueueFor($request->user())
-                ->pluck('project_id'))
-            ->unique();
-
-        if ($changeIds->isNotEmpty()) {
-            $antrean = (clone $base)->select('projects.id');
-            $base = Project::query()->where(fn ($q) => $q
-                ->whereIn('projects.id', $antrean)
-                ->orWhereIn('projects.id', $changeIds));
-        }
-
-        // Filter BU/Unit by NAMA (dropdown dari hcis) pada ide terkait — sama seperti My Project.
-        $query = (clone $base)
-            ->when($request->filled('bu'), fn ($q) => $q->whereHas('idea', fn ($i) => $i->where('business_unit_name', $request->get('bu'))))
-            ->when($request->filled('unit'), fn ($q) => $q->whereHas('idea', fn ($i) => $i->where('department_name', $request->get('unit'))))
-            ->with(['idea.businessUnit', 'leader', 'sponsor']);
-
-        $this->applyListSearchSort($query, $request, $config);
-
-        $perPage = $this->listPerPage($request);
-
-        $sortState = $this->listSortState($request, $config);
-        $sla = app(\App\Services\SlaService::class);
-
-        return Inertia::render('Projects/Review', [
-            'projects' => $query->paginate($perPage)->withQueryString()->through(
-                function (Project $project) use ($sla) {
-                    $evaluation = $sla->evaluate($project->slaApprovalType(), $project->reviewSince());
-
-                    // Jenis tugas. Project yang sudah berjalan hanya masuk Task Box
-                    // karena ada permintaan perubahan yang menunggu keputusan.
-                    $kind = match (true) {
-                        $project->status === 'completion_review' => 'completion',
-                        $project->isInExecution() => 'change_request',
-                        default => 'proposal',
-                    };
-
-                    return [
-                        'id' => $project->id,
-                        'project_id' => $project->project_id,
-                        'project_name' => $project->project_name,
-                        'leader_name' => $project->leader?->name,
-                        'business_unit_name' => $project->idea?->businessUnit?->name,
-                        'status' => $project->status,
-                        'status_label' => $project->statusBadge()[0],
-                        'current_layer' => $project->current_layer,
-                        'review_kind' => $kind,
-
-                        // Layer 1 proposal (status 'submitted') = keputusan Project Sponsor.
-                        'as_sponsor' => $project->status === ProjectApprovalWorkflowService::SPONSOR_PENDING_STATUS,
-
-                        'sla' => [
-                            'state' => $evaluation['state'],
-                            'due' => $evaluation['due']?->toIso8601ZuluString(),
-                            'left' => $evaluation['left'],
-                        ],
-
-                        'urls' => ['review' => route('projects.show', $project)],
-
-                        // Detail project masih Blade. Lihat InertiaRoutes.
-                        'external' => ! InertiaRoutes::has('projects.show'),
-                    ];
-                }
-            ),
-
-            'filters' => [
-                'q' => $request->get('q'),
-                'bu' => $request->get('bu'),
-                'unit' => $request->get('unit'),
-                'per_page' => $perPage,
-                'sort' => $sortState['sort'],
-                'dir' => $sortState['dir'],
-            ],
-
-            // Business Unit dari master_bisnisunits; Unit di-cascade saat dibutuhkan.
-            'businessUnits' => KpnBusinessUnit::names()->values(),
-        ]);
-    }
-
     public function reviewApprove(Request $request, Project $project, ProjectApprovalWorkflowService $wf)
     {
         $atasNama = $this->authorizeReview($request, $project, $wf);
@@ -1672,7 +1490,7 @@ class ProjectController extends Controller
         $note = $request->validate(['note' => ['nullable', 'string', 'max:2000']])['note'] ?? null;
         $wf->actingAs($atasNama, fn () => $wf->approve($project, $request->user(), $note));
 
-        return redirect()->route('projects.review')->with('success', $atasNama
+        return redirect()->route('taskbox.index')->with('success', $atasNama
             ? __('flash.projects.review_approved_on_behalf',
                 ['id' => $project->project_id, 'name' => $atasNama->name])
             : __('flash.projects.review_approved', ['id' => $project->project_id]));
@@ -1688,7 +1506,7 @@ class ProjectController extends Controller
         $note = $request->validate(['note' => ['required', 'string', 'max:2000']])['note'];
         $wf->actingAs($atasNama, fn () => $wf->requestRevision($project, $request->user(), $note));
 
-        return redirect()->route('projects.review')->with('success', $atasNama
+        return redirect()->route('taskbox.index')->with('success', $atasNama
             ? __('flash.projects.review_revision_on_behalf',
                 ['id' => $project->project_id, 'name' => $atasNama->name])
             : __('flash.projects.review_revision', ['id' => $project->project_id]));
@@ -1702,7 +1520,7 @@ class ProjectController extends Controller
         $note = $request->validate(['note' => ['required', 'string', 'max:2000']])['note'];
         $wf->actingAs($atasNama, fn () => $wf->reject($project, $request->user(), $note));
 
-        return redirect()->route('projects.review')->with('success', $atasNama
+        return redirect()->route('taskbox.index')->with('success', $atasNama
             ? __('flash.projects.review_rejected_on_behalf',
                 ['id' => $project->project_id, 'name' => $atasNama->name])
             : __('flash.projects.review_rejected', ['id' => $project->project_id]));
@@ -1942,8 +1760,7 @@ class ProjectController extends Controller
         }
 
         return $this->backToSection($project, 'section-implementation',
-            __('flash.projects.changes_submitted', ['items' => implode(', ', $terkirim)]),
-            ['phase' => 'implementation']);
+            __('flash.projects.changes_submitted', ['items' => implode(', ', $terkirim)]));
     }
 
     /** Pesan sukses yang menjelaskan bila perubahan masih menunggu pengajuan. */
@@ -1961,10 +1778,10 @@ class ProjectController extends Controller
     }
 
     /** Redirect ke halaman project + anchor section (agar tetap di posisi, bukan scroll ke atas). */
-    private function backToSection(Project $project, string $anchor, string $msg, array $query = [])
+    private function backToSection(Project $project, string $anchor, string $msg)
     {
         return redirect()
-            ->to(route('projects.show', ['project' => $project] + $query) . '#' . $anchor)
+            ->to(route('projects.show', $project) . '#' . $anchor)
             ->with('success', $msg);
     }
 
@@ -2120,8 +1937,7 @@ class ProjectController extends Controller
         }
 
         return $this->backToSection($project, 'section-implementation',
-            $this->pesanSimpan(__('flash.projects.activity_updated'), $distage),
-            $project->isInExecution() ? ['phase' => 'implementation'] : []);
+            $this->pesanSimpan(__('flash.projects.activity_updated'), $distage));
     }
 
     /** Simpan berkas lampiran baru (multi-file) untuk sebuah Implementation Plan. */
@@ -2207,7 +2023,7 @@ class ProjectController extends Controller
 
         $this->recomputeExecutionStatus($project->fresh(), $request->user());
 
-        return $this->backToSection($project, 'section-implementation', __('flash.projects.actual_updated'), ['phase' => 'implementation']);
+        return $this->backToSection($project, 'section-implementation', __('flash.projects.actual_updated'));
     }
 
     /**
@@ -2238,8 +2054,7 @@ class ProjectController extends Controller
         $this->deleteAttachmentFile($attachment->file_path);
         $attachment->delete();
 
-        return $this->backToSection($project, 'section-implementation', __('flash.projects.attachment_removed'),
-            $project->isInExecution() ? ['phase' => 'implementation'] : []);
+        return $this->backToSection($project, 'section-implementation', __('flash.projects.attachment_removed'));
     }
 
     /** Buka satu lampiran baris Budget di tab baru. */
@@ -2267,8 +2082,7 @@ class ProjectController extends Controller
         $this->deleteAttachmentFile($attachment->file_path);
         $attachment->delete();
 
-        return $this->backToSection($project, 'section-budget', __('flash.projects.attachment_removed'),
-            $project->isInExecution() ? ['phase' => 'implementation'] : []);
+        return $this->backToSection($project, 'section-budget', __('flash.projects.attachment_removed'));
     }
 
     /** Simpan berkas lampiran baru (multi-file) untuk sebuah baris Budget. */
@@ -2518,7 +2332,7 @@ class ProjectController extends Controller
                 ]);
             });
 
-            return $this->backToSection($project, 'section-indicators', __('flash.projects.achievement_updated'), ['phase' => 'implementation']);
+            return $this->backToSection($project, 'section-indicators', __('flash.projects.achievement_updated'));
         }
 
         $data = $request->validate([
@@ -2567,8 +2381,7 @@ class ProjectController extends Controller
         $distage = $this->writeOrStage($request, $project, $indicator, $langsung, $proposal);
 
         return $this->backToSection($project, 'section-indicators',
-            $this->pesanSimpan(__('flash.projects.indicator_updated'), $distage),
-            $project->isInExecution() ? ['phase' => 'implementation'] : []);
+            $this->pesanSimpan(__('flash.projects.indicator_updated'), $distage));
     }
 
     /**
@@ -2591,8 +2404,7 @@ class ProjectController extends Controller
         ], []);
 
         return $this->backToSection($project, 'section-indicators',
-            $this->pesanSimpan(__('flash.projects.indicator_achievement_updated'), $distage),
-            ['phase' => 'implementation']);
+            $this->pesanSimpan(__('flash.projects.indicator_achievement_updated'), $distage));
     }
 
     public function destroyIndicator(Request $request, Project $project, ImplementationIndicator $indicator)
@@ -2650,8 +2462,7 @@ class ProjectController extends Controller
             $this->storeBudgetAttachments($request, $project, $budget);
 
             return $this->backToSection($project, 'section-budget',
-                $this->pesanSimpan(__('flash.projects.actual_budget_updated'), $distage),
-                ['phase' => 'implementation']);
+                $this->pesanSimpan(__('flash.projects.actual_budget_updated'), $distage));
         }
 
         $data = $request->validate([
@@ -2687,8 +2498,7 @@ class ProjectController extends Controller
         $this->storeBudgetAttachments($request, $project, $budget);
 
         return $this->backToSection($project, 'section-budget',
-            $this->pesanSimpan(__('flash.projects.budget_updated'), $distage),
-            $project->isInExecution() ? ['phase' => 'implementation'] : []);
+            $this->pesanSimpan(__('flash.projects.budget_updated'), $distage));
     }
 
     public function destroyBudget(Request $request, Project $project, ProjectBudget $budget)
@@ -2719,7 +2529,7 @@ class ProjectController extends Controller
             $budget->update($data + ['actual_cost' => $cost]);
         });
 
-        return $this->backToSection($project, 'section-budget', __('flash.projects.actual_budget_updated'), ['phase' => 'implementation']);
+        return $this->backToSection($project, 'section-budget', __('flash.projects.actual_budget_updated'));
     }
 
     public function storeMember(Request $request, Project $project)
@@ -2826,8 +2636,7 @@ class ProjectController extends Controller
             ['user_id' => $data['user_id'], 'role' => $data['role']]);
 
         return $this->backToSection($project, 'section-team',
-            $this->pesanSimpan(__('flash.projects.member_updated'), $distage),
-            $project->isInExecution() ? ['phase' => 'implementation'] : []);
+            $this->pesanSimpan(__('flash.projects.member_updated'), $distage));
     }
 
     public function destroyMember(Request $request, Project $project, ProjectMember $member)

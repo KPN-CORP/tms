@@ -46,6 +46,9 @@ const TONES: Record<string, ToneStyle> = {
 
 /** Ikon Heroicons outline per kunci tab (24 viewBox); kunci lain pakai ikon nadanya. */
 const KEY_ICONS: Record<string, string> = {
+    proposal: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z',
+    implementation: 'M13 10V3L4 14h7v7l9-11h-7z',
+    completion: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
     draft: 'M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z',
     submitted: 'M12 19l9 2-9-18-9 18 9-2zm0 0v-8',
     review: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',

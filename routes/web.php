@@ -15,6 +15,7 @@ use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\EmailNotificationController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\StatisticController;
+use App\Http\Controllers\TaskBoxController;
 use App\Http\Controllers\SlaSettingController;
 use App\Http\Controllers\Auth\SsoController;
 
@@ -84,8 +85,19 @@ Route::middleware(['auth'])->group(function () {
     |--------------------------------------------------------------------------
     */
 
+    /*
+    | Task Box terpadu — semua jenis approval (idea, shell, proposal, change
+    | request, completion). Tanpa middleware khusus: setiap antrean di
+    | TaskBoxService hanya memuat baris yang memang menunggu keputusan user.
+    */
+    Route::get('/task-box', [TaskBoxController::class, 'index'])->name('taskbox.index');
+
+    // URL Task Box lama -> Task Box terpadu pada jenis yang sesuai.
+    // Route::redirect (bukan closure) supaya `route:cache` saat deploy tetap aman.
+    Route::redirect('/task-box/ideas', '/task-box?type=idea_submission')->name('ideas.taskbox');
+    Route::redirect('/review/projects', '/task-box?type=project_proposal')->name('projects.review');
+
     Route::middleware('committee.member:idea')->group(function () {
-        Route::get('/task-box', [IdeaController::class, 'taskBox'])->name('ideas.taskbox');
         Route::get('/review/ideas/{idea}', [IdeaController::class, 'reviewShow'])->name('ideas.review.show');
         Route::post('/review/ideas/{idea}/approve', [IdeaController::class, 'approve'])->name('ideas.review.approve');
         Route::post('/review/ideas/{idea}/reject', [IdeaController::class, 'reject'])->name('ideas.review.reject');
@@ -152,8 +164,8 @@ Route::middleware(['auth'])->group(function () {
     Route::delete('/projects/shell-draft/{shell}', [ProjectController::class, 'destroyShellDraft'])->name('projects.shell.draft.destroy');
     Route::get('/projects/shell/{project}', [ProjectController::class, 'shellProgress'])->name('projects.shell.progress');
 
-    // Review project (proposal & completion — akses dicek via committee assignment)
-    Route::get('/review/projects', [ProjectController::class, 'reviewQueue'])->name('projects.review');
+    // Review project (proposal & completion — akses dicek via committee assignment).
+    // Daftar antreannya sekarang di Task Box terpadu (taskbox.index).
     Route::post('/projects/{project}/review-approve', [ProjectController::class, 'reviewApprove'])->name('projects.review.approve');
     Route::post('/projects/{project}/review-reject', [ProjectController::class, 'reviewReject'])->name('projects.review.reject');
     Route::post('/projects/{project}/review-revision', [ProjectController::class, 'reviewRevision'])->name('projects.review.revision');

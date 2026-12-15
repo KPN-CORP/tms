@@ -9,6 +9,8 @@ import type { Tone } from '@/lib/status';
 /** Riwayat keputusan approval dan log perubahan status. */
 defineProps<{
     approvals: ApprovalRow[];
+    /** Judul riwayat approval; kosong = judul umum. */
+    approvalTitle?: string;
     statusLogs: StatusLogRow[];
     /** Log status disembunyikan selama project masih berupa proposal. */
     showStatusLog: boolean;
@@ -24,7 +26,7 @@ const DECISION_TONES: Record<string, Tone> = {
 </script>
 
 <template>
-    <CollapsibleSection v-if="approvals.length" :title="t.projects.history.approvalTitle" storage-key="approval">
+    <CollapsibleSection v-if="approvals.length" :title="approvalTitle ?? t.projects.history.approvalTitle" storage-key="approval">
         <ol class="divide-y divide-line">
             <li
                 v-for="approval in approvals"

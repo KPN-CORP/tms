@@ -301,164 +301,6 @@ class IdeaController extends Controller
     }
 
     /**
-     * Task Box — gabungan "Review Ideas" + "Approved Ideas" untuk committee & Super Admin.
-     * Ditampilkan per-tab status (All / Submitted / Approved / On Review / Reject) beserta
-     * jumlahnya. FLOW TIDAK BERUBAH — hanya tampilan & nama menu:
-     *  - Submitted/On Review = antrean review user (di layer-nya, via reviewQueueFor).
-     *  - Approved            = ide approved di mana user committee layer terakhir (buat shell).
-     *  - Reject              = ide rejected di BU tempat user menjadi idea-committee.
-     *  - Super Admin melihat semua ide (oversight, read-only kecuali yang memang haknya).
-     * Aksi (review/approve/reject/buat project) tetap di-gate service seperti semula.
-     */
-    public function taskBox(Request $request, IdeaWorkflowService $wf)
-    {
-        $user    = $request->user();
-        $isSuper = ReportOverride::aktif($request);
-        $isAdminView = $user->hasAnyRole(['Admin', 'Super Admin']); // tooltip: admin lihat semua layer
-
-        // --- Universe (koleksi) sesuai flow ---
-        if ($isSuper) {
-            $universe = Idea::with(['businessUnit', 'department', 'user'])
-                ->whereIn('status', ['submitted', 'review', 'approved', 'rejected'])
-                ->get();
-        } else {
-            // Semua ide yang PERNAH mencapai layer committee user — apa pun statusnya.
-            // Tetap tampil setelah di-approve/reject; ide yang tak pernah masuk ke
-            // akun user (belum mencapai layernya) tidak ditampilkan.
-            $universe = $wf->taskBoxQueueFor($user)
-                ->with(['businessUnit', 'department', 'user'])->get();
-        }
-
-        // --- Filter search (q) + BU + Department (PHP, karena universe adalah koleksi) ---
-        if (($q = trim((string) $request->get('q'))) !== '') {
-            $needle = mb_strtolower($q);
-            $universe = $universe->filter(fn (Idea $i) => str_contains(mb_strtolower((string) $i->idea_id), $needle)
-                || str_contains(mb_strtolower((string) $i->idea_name), $needle)
-                || str_contains(mb_strtolower((string) $i->problem), $needle));
-        }
-        // Filter BU/Unit memakai NAMA dari hcis — persis seperti halaman My Ideas,
-        // supaya pilihan dropdown dan hasilnya konsisten di kedua halaman.
-        if ($request->filled('bu')) {
-            $universe = $universe->where('business_unit_name', $request->get('bu'));
-        }
-        if ($request->filled('unit')) {
-            $universe = $universe->where('department_name', $request->get('unit'));
-        }
-        $universe = $universe->values();
-
-        // --- Jumlah per status (setelah filter, sebelum tab) → angka di tab ---
-        $counts = [
-            'all'       => $universe->count(),
-            'submitted' => $universe->where('status', 'submitted')->count(),
-            'approved'  => $universe->where('status', 'approved')->count(),
-            'review'    => $universe->where('status', 'review')->count(),
-            'rejected'  => $universe->where('status', 'rejected')->count(),
-        ];
-
-        // --- Tab aktif → filter status ---
-        $tab  = in_array($request->get('tab'), array_keys($counts), true) ? $request->get('tab') : 'all';
-        $list = $tab === 'all' ? $universe : $universe->where('status', $tab)->values();
-
-        // --- Sort (whitelist), default modified_at desc ---
-        $sortable = [
-            'idea_id', 'idea_name', 'business_unit_name', 'department_name',
-            'status', 'current_layer', 'modified_at',
-        ];
-        $sort = in_array($request->get('sort'), $sortable, true) ? $request->get('sort') : 'modified_at';
-        $dir  = $request->get('dir') === 'asc' ? 'asc' : 'desc';
-        $list = $list->sortBy(fn (Idea $i) => $i->{$sort}, SORT_REGULAR, $dir === 'desc')->values();
-
-        // --- Opsi dropdown BU/Dept dari universe penuh ---
-        // Dropdown Business Unit diambil dari hcis (master_bisnisunits), Unit di-cascade
-        // via AJAX — sama seperti My Ideas, bukan lagi dari BU/Department lokal.
-        $buNames = KpnBusinessUnit::names();
-
-        // --- Paginate + tandai aksi per baris (hanya halaman aktif → hemat query) ---
-        $perPage = $this->listPerPage($request);
-        $ideas   = $this->paginateListCollection($list, $request, $perPage);
-        $ideas->setCollection($ideas->getCollection()->map(function (Idea $i) use ($wf, $user, $isAdminView) {
-            $i->can_review       = $wf->isCurrentReviewer($i, $user);
-            $i->can_create_shell = $i->status === 'approved' && $wf->isLastLayerCommittee($i, $user);
-
-            // Tooltip Layer: Admin lihat SEMUA layer; non-admin hanya layer yang
-            // sedang aktif (current_layer) — nama pemilik layer aktif saja.
-            $chain = $wf->layerParticipants($i);
-            $i->layer_chain = $isAdminView
-                ? $chain->values()->all()
-                : $chain->where('layer', $i->current_layer)->values()->all();
-
-            return $i;
-        }));
-
-        $sla = app(\App\Services\SlaService::class);
-
-        return Inertia::render('Ideas/TaskBox', [
-            'ideas' => $ideas->through(function (Idea $idea) use ($sla) {
-                $evaluation = $sla->evaluate($idea->slaApprovalType(), $idea->reviewSince());
-
-                return [
-                    'id' => $idea->id,
-                    'idea_id' => $idea->idea_id,
-                    'idea_name' => $idea->idea_name,
-                    'status' => $idea->status,
-                    'status_label' => $idea->status_label,
-                    'submitter_name' => $idea->user?->name,
-                    'business_unit_name' => $idea->business_unit_name ?: $idea->businessUnit?->name,
-                    'department_name' => $idea->department_name ?: $idea->department?->name,
-                    'current_layer' => $idea->current_layer,
-
-                    // Rantai layer untuk tooltip. Admin melihat seluruh layer,
-                    // non-admin hanya layer yang sedang aktif (lihat atas).
-                    'layer_chain' => $idea->layer_chain,
-
-                    // SLA bersifat informasi saja — tidak mengirim apa pun.
-                    'sla' => [
-                        'state' => $evaluation['state'],
-                        'due' => $evaluation['due']?->toIso8601ZuluString(),
-                        'left' => $evaluation['left'],
-                    ],
-
-                    'can_review' => $idea->can_review,
-                    'can_create_shell' => $idea->can_create_shell,
-
-                    'urls' => [
-                        'review' => route('ideas.review.show', $idea),
-                        'create_project' => route('projects.create', ['idea_id' => $idea->idea_id]),
-                    ],
-
-                    // Halaman Create Project masih Blade — tautannya tidak boleh
-                    // berupa kunjungan Inertia. Lihat InertiaRoutes.
-                    'create_is_external' => ! \App\Support\Navigation\InertiaRoutes::has('projects.create'),
-                ];
-            }),
-
-            'filters' => [
-                'q' => $request->get('q'),
-                'bu' => $request->get('bu'),
-                'unit' => $request->get('unit'),
-                'tab' => $tab,
-                'per_page' => $perPage,
-                'sort' => $sort,
-                'dir' => $dir,
-            ],
-
-            'businessUnits' => $buNames->values(),
-
-            'tabs' => collect([
-                'all' => 'All',
-                'submitted' => 'Submitted',
-                'review' => 'On Review',
-                'approved' => 'Approved',
-                'rejected' => 'Rejected',
-            ])->map(fn (string $label, string $key) => [
-                'key' => $key,
-                'label' => $label,
-                'count' => (int) ($counts[$key] ?? 0),
-            ])->values(),
-        ]);
-    }
-
-    /**
      * Detail review + aksi approve/reject.
      */
     public function reviewShow(Request $request, Idea $idea, IdeaWorkflowService $wf)
@@ -561,7 +403,7 @@ class IdeaController extends Controller
         $note = $request->validate(['note' => ['nullable', 'string', 'max:2000']])['note'] ?? null;
         $wf->approve($idea, $request->user(), $note, $atasNama);
 
-        return redirect()->route('ideas.taskbox')->with('success', $atasNama
+        return redirect()->route('taskbox.index', ['type' => 'idea_submission'])->with('success', $atasNama
             ? __('flash.ideas.approved_on_behalf', ['id' => $idea->idea_id, 'name' => $atasNama->name])
             : __('flash.ideas.approved', ['id' => $idea->idea_id]));
     }
@@ -573,7 +415,7 @@ class IdeaController extends Controller
         $note = $request->validate(['note' => ['nullable', 'string', 'max:2000']])['note'] ?? null;
         $wf->reject($idea, $request->user(), $note, $atasNama);
 
-        return redirect()->route('ideas.taskbox')->with('success', $atasNama
+        return redirect()->route('taskbox.index', ['type' => 'idea_submission'])->with('success', $atasNama
             ? __('flash.ideas.rejected_on_behalf', ['id' => $idea->idea_id, 'name' => $atasNama->name])
             : __('flash.ideas.rejected', ['id' => $idea->idea_id]));
     }

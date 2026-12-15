@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head } from '@inertiajs/vue3';
+import { route } from 'ziggy-js';
 import {
     UiBadge,
     UiCard,
@@ -21,6 +22,7 @@ import { useLabels } from '@/lib/labels';
 import { projectTone } from '@/lib/status';
 import type { Tone } from '@/lib/status';
 import { truncate } from '@/lib/format';
+import type { StageKey } from '@/components/projects/types';
 import type { ListQuery, Paginated, ProjectStatus } from '@/types/models';
 
 interface PersonCell {
@@ -33,6 +35,8 @@ interface ProjectRow {
     project_id: string;
     project_name: string | null;
     project_category: string | null;
+    stage: StageKey;
+    stage_label: string;
     status: ProjectStatus;
     status_label: string;
     leader: PersonCell | null;
@@ -42,25 +46,15 @@ interface ProjectRow {
 }
 
 /**
- * Satu halaman untuk Project Proposal, Implementation, dan Completion.
- *
- * Ketiganya memang satu tampilan dengan fase status berbeda — di PHP pun
- * dibangun oleh satu method (ProjectController::projectList), jadi tidak ada
- * gunanya menduplikasi komponennya.
+ * My Project: semua project user di satu daftar. Kartu di atas menyaring TAHAP,
+ * dropdown Status menyaring status di dalam tahap itu.
  */
 const props = defineProps<{
     projects: Paginated<ProjectRow>;
-    filters: ListQuery & { tab: string };
+    filters: ListQuery & { stage: StageKey | null; tab: string; metric: string | null };
     businessUnits: string[];
+    stages: Array<{ key: StageKey; label: string; count: number }>;
     tabs: Array<{ key: string; label: string; count: number }>;
-    page: {
-        /** Kunci terjemahan fase: proposal | implementation | completion. */
-        key: 'proposal' | 'implementation' | 'completion';
-        title: string;
-        subtitle: string;
-        url: string;
-        createHint: string | null;
-    };
     detailIsExternal: boolean;
     metric: string | null;
     metricLabel: string | null;
@@ -69,61 +63,49 @@ const props = defineProps<{
 const { t } = useLocale();
 const { projectStatus, metric: metricText } = useLabels();
 
-/** Judul & subjudul fase: terjemahan dulu, teks server sebagai cadangan. */
-const heading = computed(() => t.value.projects.pages[props.page.key]?.title ?? props.page.title);
-const subheading = computed(() => t.value.projects.pages[props.page.key]?.subtitle ?? props.page.subtitle);
+const listUrl = route('projects.index');
 
-const { filters, loading, sortBy, setPage, reset, hasActiveFilters } = useListQuery({
-    url: props.page.url,
+const { filters, loading, apply, sortBy, setPage, reset, hasActiveFilters } = useListQuery({
+    url: listUrl,
     initial: props.filters,
-    only: ['projects', 'tabs', 'filters'],
+    only: ['projects', 'stages', 'tabs', 'filters'],
 });
 
+/** Ganti tahap mengosongkan status; useListQuery memuat ulang sendiri. */
+const selectStage = (key: string): void => {
+    filters.tab = undefined;
+    filters.stage = key === 'all' ? undefined : key;
+};
+
 const selectTab = (key: string): void => {
-    router.get(
-        props.page.url,
-        { ...props.filters, tab: key, page: undefined },
-        { only: ['projects', 'tabs', 'filters'], preserveState: true, preserveScroll: true, replace: true },
-    );
+    filters.tab = key;
+    filters.page = undefined;
+    apply();
 };
 
 const buOptions = computed(() => props.businessUnits.map((name) => ({ value: name, label: name })));
 
-/** Kartu hitungan: semua tab kecuali "all". */
-const statusCards = computed(() => props.tabs.filter((tab) => tab.key !== 'all'));
-
-/**
- * Kunci tab Project tidak sama dengan kode status (`review`, `revision`), dan
- * `review` berarti Completion Review di fase completion.
- */
-const TAB_TONES: Record<string, Tone> = {
-    draft: 'neutral',
-    submitted: 'info',
-    review: 'warning',
-    revision: 'warning',
-    approved: 'success',
-    rejected: 'danger',
-    ongoing: 'info',
-    delayed: 'warning',
-    completed: 'success',
+const STAGE_TONES: Record<string, Tone> = {
+    proposal: 'warning',
+    implementation: 'info',
+    completion: 'success',
 };
-const cardTone = (key: string): Tone =>
-    key === 'review' && props.page.key === 'completion' ? 'accent' : (TAB_TONES[key] ?? 'neutral');
+const stageTone = (key: string): Tone => STAGE_TONES[key] ?? 'neutral';
 </script>
 
 <template>
-    <Head :title="heading" />
+    <Head :title="t.projects.listTitle" />
 
-    <UiPageHeader :title="heading" :description="subheading" />
+    <UiPageHeader :title="t.projects.listTitle" :description="t.projects.listSubtitle" />
 
     <MetricNotice
         v-if="metric && metricLabel"
         :label="metricText(metric, metricLabel)"
-        :clear-href="page.url"
+        :clear-href="listUrl"
     />
 
-    <!-- Kartu hitungan per status, berdiri sendiri di atas kartu filter. -->
-    <StatusCards class="mb-4" :items="statusCards" :active="(filters.tab as string) || 'all'" :tone-of="cardTone" @select="selectTab" />
+    <!-- Kartu hitungan per tahap; klik = saring, klik lagi = semua tahap. -->
+    <StatusCards class="mb-4" :items="stages" :active="(filters.stage as string) || 'all'" :tone-of="stageTone" @select="selectStage" />
 
     <ListToolbar
         :filters="filters"
@@ -133,7 +115,7 @@ const cardTone = (key: string): Tone =>
         @reset="reset"
     >
         <template #extra>
-            <TabSelect :tabs="tabs" :active="filters.tab as string" @select="selectTab" />
+            <TabSelect :tabs="tabs" :active="(filters.tab as string) || 'all'" @select="selectTab" />
         </template>
     </ListToolbar>
 
@@ -142,7 +124,7 @@ const cardTone = (key: string): Tone =>
             :loading="loading"
             :empty="projects.data.length === 0"
             :empty-title="t.projects.emptyTitle"
-            :empty-message="page.createHint ?? t.projects.emptyMessage"
+            :empty-message="t.projects.emptyMessage"
         >
             <template #head>
                 <UiTh width="w-14" align="center">{{ t.fields.no }}</UiTh>
@@ -151,6 +133,7 @@ const cardTone = (key: string): Tone =>
                 <UiTh sort-key="project_category" :sort="filters.sort as string" :dir="filters.dir" @sort="sortBy">{{ t.fields.category }}</UiTh>
                 <UiTh>{{ t.fields.leader }}</UiTh>
                 <UiTh>{{ t.fields.sponsor }}</UiTh>
+                <UiTh sort-key="stage" :sort="filters.sort as string" :dir="filters.dir" @sort="sortBy">{{ t.projects.stage }}</UiTh>
                 <UiTh sort-key="status" :sort="filters.sort as string" :dir="filters.dir" @sort="sortBy">{{ t.fields.status }}</UiTh>
                 <UiTh align="right">{{ t.fields.action }}</UiTh>
             </template>
@@ -182,6 +165,12 @@ const cardTone = (key: string): Tone =>
                     <p v-if="project.sponsor?.employee_id" class="text-xs text-ink-subtle">
                         {{ project.sponsor.employee_id }}
                     </p>
+                </UiTd>
+
+                <UiTd>
+                    <UiBadge :tone="stageTone(project.stage)">
+                        {{ t.projects.stages[project.stage] ?? project.stage_label }}
+                    </UiBadge>
                 </UiTd>
 
                 <UiTd>

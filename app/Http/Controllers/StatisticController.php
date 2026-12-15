@@ -51,10 +51,10 @@ class StatisticController extends Controller
         'idea_projects_generated' => ['projects.index', null],
         'project_in_submitted' => ['projects.index', null],
         'project_cumulative_appr' => ['projects.index', null],
-        'project_ongoing' => ['projects.implementation', 'implementation'],
-        'project_delayed' => ['projects.implementation', 'implementation'],
-        'project_completed' => ['projects.completion', 'completion'],
-        'project_avg_improvement' => ['projects.completion', 'completion'],
+        'project_ongoing' => ['projects.index', null],
+        'project_delayed' => ['projects.index', null],
+        'project_completed' => ['projects.index', null],
+        'project_avg_improvement' => ['projects.index', null],
     ];
 
     public function index(Request $request): Response

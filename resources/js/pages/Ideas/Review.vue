@@ -74,7 +74,7 @@ const canDecide = computed(() => props.canReview || actingOnBehalf.value);
 const backTo = computed(() =>
     page.props.reportContext
         ? { label: t.value.reports.title, href: route('reports.index', { type: 'ideas' }), external: true }
-        : { label: t.value.ideas.taskBoxTitle, href: route('ideas.taskbox'), external: false },
+        : { label: t.value.ideas.taskBoxTitle, href: route('taskbox.index', { type: 'idea_submission' }), external: false },
 );
 
 const decide = async (decision: 'approve' | 'reject'): Promise<void> => {

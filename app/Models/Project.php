@@ -28,6 +28,64 @@ class Project extends Model
     ];
 
     /**
+     * Tahap project → status yang termasuk di dalamnya, urut siklus hidup.
+     * SATU definisi untuk daftar My Project (kolom & filter Stage) dan stage().
+     *
+     * 'cancelled' sengaja tidak ada di sini: project bisa dibatalkan di tahap mana
+     * pun, jadi tahapnya mengikuti status TERAKHIR sebelum dibatalkan.
+     */
+    public const STAGES = [
+        'proposal'       => ['draft', 'submitted', 'revision_required', 'committee_review', 'rejected'],
+        'implementation' => self::EXECUTION_STATUSES,
+        'completion'     => ['completion_review', 'completed'],
+    ];
+
+    /** Label Inggris tahap — cadangan terjemahan di klien. */
+    public const STAGE_LABELS = [
+        'proposal'       => 'Proposal',
+        'implementation' => 'Implementation',
+        'completion'     => 'Completion',
+    ];
+
+    /** Tahap project ini saat ini. Untuk daftar pakai stageSql() (tanpa N+1). */
+    public function stage(): string
+    {
+        $status = $this->status === 'cancelled'
+            ? $this->statusLogs()->reorder()->where('new_status', 'cancelled')->latest('id')->value('old_status')
+            : $this->status;
+
+        foreach (self::STAGES as $stage => $statuses) {
+            if (in_array($status, $statuses, true)) {
+                return $stage;
+            }
+        }
+
+        return 'proposal';
+    }
+
+    /**
+     * stage() dalam bentuk SQL. Isinya hanya konstanta kelas ini, bukan masukan
+     * pengguna. $asRank menghasilkan 1..3 agar sort mengikuti siklus hidup, bukan abjad.
+     */
+    public static function stageSql(bool $asRank = false): string
+    {
+        $status = "(case when projects.status = 'cancelled' then"
+            . ' (select sl.old_status from project_status_logs sl where sl.project_id = projects.id'
+            . " and sl.new_status = 'cancelled' order by sl.id desc limit 1)"
+            . ' else projects.status end)';
+
+        $value = fn (string $stage) => $asRank
+            ? (string) (array_search($stage, array_keys(self::STAGES), true) + 1)
+            : "'{$stage}'";
+
+        $cases = collect(self::STAGES)->except('proposal')
+            ->map(fn (array $statuses, string $stage) => "when {$status} in ('" . implode("','", $statuses) . "') then " . $value($stage))
+            ->implode(' ');
+
+        return "(case {$cases} else " . $value('proposal') . ' end)';
+    }
+
+    /**
      * Apakah proposal project ini sudah melewati approval?
      *
      * Project yang dibatalkan tidak bisa dinilai dari statusnya saja — cancel bisa
@@ -337,13 +395,18 @@ class Project extends Model
      *
      *   proposal       : canLeaderEditProposal() — Leader saat draft/revision,
      *                    atau setelah ada update request yang disetujui.
-     *   implementation : authorizeTeamExecution() — anggota tim & project berjalan.
+     *   implementation : authorizeTeamExecution() — anggota tim & project berjalan,
+     *                    atau pemegang hak ubah Sponsor/Leader.
      *   completion     : tidak ada yang bisa diubah lagi.
      */
     public function isEditableInPhase(User $user, ?string $phase = null): bool
     {
         return match ($phase) {
-            'implementation' => $this->isTeamMember($user) && $this->isInExecution(),
+            // Tim boleh mengisi Actual; pemegang hak Sponsor/Leader yang bukan
+            // anggota tim (committee layer terakhir ide) juga perlu mode sunting.
+            'implementation' => ($this->isTeamMember($user) && $this->isInExecution())
+                || $this->canLeaderEditProposal($user)
+                || (($hak = $this->leadershipRights($user))['sponsor'] || $hak['leader']),
             'completion'     => false,
 
             // Selain Leader, pemegang hak ubah Sponsor/Leader juga perlu membuka
@@ -351,10 +414,8 @@ class Project extends Model
             // mengganti Leader. Tanpa ini ia hanya mendapat ikon mata (read-only)
             // dari daftar My Project.
             //
-            // leadershipRights() DIHITUNG DI SINI SAJA. Dulu ia dipanggil sebelum
-            // match, jadi fase implementation & completion ikut membayarnya
-            // padahal keduanya tidak memakai hasilnya — dua query per baris daftar,
-            // sia-sia.
+            // leadershipRights() tidak dihitung sebelum match supaya tahap
+            // completion tidak ikut membayar query-nya.
             default => $this->canLeaderEditProposal($user)
                 || (($hak = $this->leadershipRights($user))['sponsor'] || $hak['leader']),
         };

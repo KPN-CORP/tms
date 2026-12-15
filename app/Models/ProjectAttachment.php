@@ -3,11 +3,12 @@
 namespace App\Models;
 
 use App\Models\Concerns\LogsActivity;
+use App\Models\Concerns\StampsCreatedAt;
 use Illuminate\Database\Eloquent\Model;
 
 class ProjectAttachment extends Model
 {
-    use LogsActivity;
+    use LogsActivity, StampsCreatedAt;
 
     public function activityLabel(): string
     {

@@ -24,15 +24,12 @@ class InertiaRoutes
         'ideas.create',
         'ideas.edit',
         'ideas.show',
-        'ideas.taskbox',
+        'taskbox.index',
         'ideas.review.show',
 
         'projects.index',
-        'projects.implementation',
-        'projects.completion',
         'projects.shell',
         'projects.shell.progress',
-        'projects.review',
         'projects.create',
         'projects.show',
 
